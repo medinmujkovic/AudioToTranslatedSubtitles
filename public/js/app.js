@@ -1,5 +1,10 @@
-// Subtitle Studio, browser version. Same layout and workflow as the desktop version (app3.py).
-// Speech recognition: Whisper in a Web Worker. Translation: free online engines. Export: canvas + MediaRecorder.
+// Subtitle Studio, the page. This file only connects the page to the logic; the rules live in the other modules:
+//   core.js (captions, timing)  asr.js (engine choice)  finder.js, clipper.js (clips)  captions.js (warnings, auto fix)
+//   scene.js (format, background, video box, texts)     render.js (drawing a frame)   translate.js   i18n.js (all texts)
+// Steps shown in the bar: 1 Open (home, chooser, clips)  2 Frame  3 Captions  4 Export. Every step can be done first.
+// Rules for changes: user text only goes into the page as textContent; every change of captions or scene calls snap()
+// (undo); anything stored or typed by the user passes a check before use (scene.js cleanScene, okHost for addresses).
+// Speech recognition: Whisper (own key at Groq, the Worker, or in the browser). Export: WebCodecs frame by frame.
 import * as C from "./core.js";
 import { t, setUi, getUi, applyI18n } from "./i18n.js";
 import { dbFrames, findClips } from "./finder.js";
@@ -8,6 +13,7 @@ import * as Cap from "./captions.js";
 import { peaks } from "./wave.js";
 import * as A from "./asr.js";
 import { drawFrame, cellRatio, rgba, coverVisible, captionZone, makeMeasure, PADX, PADY, RAD } from "./render.js";
+import * as Sc from "./scene.js";
 import { googleTranslate, myMemoryTranslate, chain } from "./translate.js";
 
 const $ = s => document.querySelector(s);
@@ -71,13 +77,24 @@ if (SET.device === "wasm") SET.device = "auto";
 if (/^https:\/\/(asr|hf)-proxy\.[a-z0-9-]+\.workers\.dev\/?$/i.test(SET.asrHost || "")) SET.asrHost = "";
 if (/^https:\/\/(asr|hf)-proxy\.[a-z0-9-]+\.workers\.dev\/?$/i.test(SET.host || "")) SET.host = "";
 if (!SET.ui) SET.ui = (navigator.language || "").toLowerCase().startsWith("en") ? "en" : "bs";
-const saveSet = () => store.set("ss_set3", JSON.stringify(SET));
+if (SET.translate === undefined) SET.translate = true;
+if (SET.keepScene === undefined) SET.keepScene = true;
+// Keys: kept in this browser, or (setting "do not remember") only for this tab, never written to localStorage.
+const KEY_FIELDS = ["gkey", "groqKey"];
+const ses = { get(k) { try { return sessionStorage.getItem(k) || ""; } catch (e) { return ""; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch (e) {} } };
+if (SET.noKeep) KEY_FIELDS.forEach(k => { SET[k] = ses.get("ss_" + k); });
+const saveSet = () => {
+  const o = { ...SET };
+  if (SET.noKeep) KEY_FIELDS.forEach(k => { ses.set("ss_" + k, SET[k] || ""); o[k] = ""; });
+  store.set("ss_set3", JSON.stringify(o));
+};
 setUi(SET.ui);
 
 const S = {
   file: null, url: "", full: null, video: null, audio16: null, audioFor: "", view: "home", cands: [], carry: null,
   segs: [], cues: [], covers: [], sel: null, tab: "lines", newType: "solid", newColor: "#000000", imgFor: null, pvEnd: 0,
   style: defaultStyle(), srcLang: "", imgs: {}, down: {}, worker: null, abort: null, cancelled: false, busy: false, expCancel: false,
+  scene: null, trim: null, selText: null, exCaps: "with",
 };
 window.__ss = S; // for tests
 
@@ -377,14 +394,15 @@ async function listenLocal(audio, langPref, upd, p0, p1, size) {
 function setStep(n) {
   $$("#steps li").forEach(li => { const k = +li.dataset.step; li.classList.toggle("on", k === n); li.classList.toggle("done", k < n); });
 }
-const viewStep = () => S.view === "editor" ? (S.segs.length ? 4 : 2) : 1;
+// steps: 1 Open (home, chooser, clips), 2 Frame, 3 Captions, 4 Export (set while the export dialog is open)
+const viewStep = () => S.view === "editor" ? (S.tab === "frame" ? 2 : 3) : 1;
 function showView(v) {
   S.view = v;
-  $("#home").hidden = v !== "home"; $("#clipsView").hidden = v !== "clips"; $("#editor").hidden = v !== "editor";
+  $("#home").hidden = v !== "home"; $("#chooseView").hidden = v !== "choose"; $("#clipsView").hidden = v !== "clips"; $("#editor").hidden = v !== "editor";
   $("#btnExport").hidden = v !== "editor";
-  $("#btnBack").hidden = !(v === "editor" && S.full && S.full.long);
+  $("#btnBack").hidden = !(v === "editor" && S.video && S.video.windowed);
   if (v === "home") $("#fileName").textContent = "";
-  if (v === "clips" && S.full) $("#fileName").textContent = S.full.name;
+  if ((v === "clips" || v === "choose") && S.full) $("#fileName").textContent = S.full.name;
   if (v !== "clips") $("#pvid").pause();
   if (v !== "editor") vid.pause();
   if (v === "editor") requestAnimationFrame(fit);
@@ -463,10 +481,30 @@ async function openFile(file) {
   if (!hasVideo) toast(t("audioOnly"), 9000);
   const info = { name: file.name, w: v.videoWidth || 1280, h: v.videoHeight || 720, full: dur, dur, t0: 0, off: 0, url: useUrl, windowed: false, long: dur > LONG_SECS, canPreview: true, lang: null, hasVideo };
   S.full = info; S.carry = null; S.preWords = null;
-  if (info.long) { enterClips(info); return; }
-  const restored = loadEditor(info, false);
-  if (!restored && SET.auto) await runPipeline(["transcribe", "translate"]);
+  showChooser(info);
 }
+
+/* ---------- chooser: what do you want to do with this recording ---------- */
+const pipeSteps = () => (SET.translate ? ["transcribe", "translate"] : ["transcribe"]);
+function showChooser(info) {
+  S.full = info; S.video = null;
+  $("#chName").textContent = info.name;
+  $("#chInfo").textContent = (info.hasVideo ? t("chInfo", fmtH(info.full), t("chVideo"), info.w, info.h) : fmtH(info.full) + ", " + t("chAudio")) + (info.long ? "  " + t("chLongNote", fmtH(info.full)) : "");
+  $("#chAuto").checked = !!SET.auto; $("#chTr").checked = !!SET.translate;
+  showView("choose");
+}
+$("#chAuto").onchange = e => { SET.auto = e.target.checked; saveSet(); };
+$("#chTr").onchange = e => { SET.translate = e.target.checked; saveSet(); };
+async function openWhole() {
+  const info = S.full; if (!info) return;
+  const restored = loadEditor({ ...info, t0: 0, off: 0, dur: info.full, windowed: false }, false);
+  if (!restored && SET.auto) await runPipeline(pipeSteps());
+}
+$("#chWhole").onclick = openWhole;
+$("#btnWhole").onclick = openWhole;
+$("#chFind").onclick = () => { if (S.full) enterClips(S.full); };
+$("#chRange").onclick = () => { if (!S.full) return; enterClips(S.full); $("#mFrom").scrollIntoView({ block: "center" }); $("#mFrom").focus(); };
+$("#btnToChoose").onclick = () => { if (S.full) showChooser(S.full); };
 
 /* ---------- clip finder ---------- */
 const candKey = () => "ss3_cands:" + S.full.name + ":" + Math.round(S.full.full);
@@ -617,7 +655,7 @@ function openClip(s, e) {
   $("#pvid").pause();
   const restored = loadEditor({ ...full, t0: s, off: s, dur: e - s, windowed: true }, false);
   // a clip from smart clipping already has its words: the captions appear at once (translation as set), nothing is recognized again
-  if (!restored && S.preWords && SET.auto) return runPipeline(["transcribe", "translate"]);
+  if (!restored && S.preWords && SET.auto) return runPipeline(pipeSteps());
 }
 $("#btnBack").onclick = () => { saveNow(); vid.pause(); if (S.full) enterClips(S.full); };
 
@@ -629,7 +667,7 @@ S.tgtLang = SET.tgt; S.imgData = {};
 
 function loadImg(id, dataUrl) {
   const im = new Image();
-  im.onload = () => { lastCv = ""; };
+  im.onload = () => { lastCv = ""; pvT = -1; };
   im.src = dataUrl;
   S.imgs[id] = im; S.imgData[id] = dataUrl;
 }
@@ -640,6 +678,8 @@ function loadEditor(info, fromRefresh) {
   if (!same) { S.imgs = {}; S.imgData = {}; }
   S.covers = same ? S.carry.covers.map(c => ({ ...c, id: uid() })) : [];
   S.style = defaultStyle();
+  S.trim = { a: 0, b: info.dur }; S.selText = null; S.exCaps = "with";
+  S.scene = rememberedScene(info);
   vid.src = info.url; vid.load();
   showView("editor");
   $("#fileName").textContent = info.name + (info.windowed ? "   " + t("clipOf", fmtH(info.t0), fmtH(info.t0 + info.dur)) : "   (" + info.w + "x" + info.h + ", " + Math.round(info.dur) + " s)");
@@ -652,18 +692,20 @@ function loadEditor(info, fromRefresh) {
         S.segs = d.segs; Object.assign(S.style, d.style || {}); S.covers = d.covers || [];
         S.srcLang = d.srcLang || ""; S.tgtLang = d.tgt || SET.tgt;
         for (const [id, url] of Object.entries(d.imgs || {})) loadImg(id, url);
+        if (d.scene) S.scene = Sc.cleanScene(d.scene, info.w, info.h);
+        if (d.trim) S.trim = cleanTrim(d.trim, info.dur);
         restored = true;
       }
     }
   } catch (e) {}
   HIST.stack = []; HIST.idx = -1; S.openSeg = null; S.onlyWarn = false;
   showTrNote("");
-  switchTab("lines"); syncLook(); renderRows(); renderCoverPanel(); changed(); fit(); snap();
+  switchTab(S.view === "editor" && !S.segs.length && !SET.auto ? "frame" : "lines"); syncLook(); renderRows(); renderCoverPanel(); renderFramePanel(); sceneChanged(); fit(); snap();
   setStep(viewStep()); drawWave(); ensureWave();
   return restored;
 }
 
-const stateStr = () => JSON.stringify({ segs: S.segs, style: S.style, covers: S.covers });
+const stateStr = () => JSON.stringify({ segs: S.segs, style: S.style, covers: S.covers, scene: S.scene, trim: S.trim });
 function snap() {
   if (!S.video) return;
   const s = stateStr(); if (HIST.stack[HIST.idx] === s) return;
@@ -674,8 +716,10 @@ function snap() {
 function restoreHist(i) {
   HIST.idx = i; const d = JSON.parse(HIST.stack[i]);
   S.segs = d.segs; S.style = Object.assign({}, BASE, d.style); S.covers = d.covers || [];
+  if (d.scene) S.scene = Sc.cleanScene(d.scene, S.video.w, S.video.h);
+  if (d.trim) S.trim = cleanTrim(d.trim, S.video.dur);
   if (!S.covers.find(c => c.id === S.sel)) S.sel = null;
-  syncLook(); renderRows(); renderCoverPanel(); lastCv = ""; changed();
+  syncLook(); renderRows(); renderCoverPanel(); renderFramePanel(); lastCv = ""; sceneChanged();
 }
 function undo() { clearTimeout(saveTimer); snap(); if (HIST.idx > 0) restoreHist(HIST.idx - 1); else toast(t("nothingToUndo")); }
 function redo() { if (HIST.idx < HIST.stack.length - 1) restoreHist(HIST.idx + 1); else toast(t("nothingToRedo")); }
@@ -684,8 +728,9 @@ $("#btnUndo").onclick = undo; $("#btnRedo").onclick = redo;
 function saveNow() {
   clearTimeout(saveTimer);
   if (!S.video) return;
-  store.set(projKey(), JSON.stringify({ segs: S.segs, style: S.style, covers: S.covers, srcLang: S.srcLang, tgt: S.tgtLang, imgs: S.imgData }));
+  store.set(projKey(), JSON.stringify({ segs: S.segs, style: S.style, covers: S.covers, srcLang: S.srcLang, tgt: S.tgtLang, imgs: S.imgData, scene: S.scene, trim: S.trim }));
   store.set("ss_style", JSON.stringify(S.style));
+  rememberScene();
   S.carry = { name: S.video.name, covers: S.covers.filter(c => c.whole).map(c => ({ ...c })) };
   $("#savedAt").textContent = t("savedAt", new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
 }
@@ -693,14 +738,21 @@ window.addEventListener("beforeunload", saveNow);
 
 /* ---------- cues (what is shown, and what the export draws) ---------- */
 const anchorCover = () => S.covers.find(c => c.hold);
-const anchorObj = () => { const a = anchorCover(); return a ? { x: a.x + a.w / 2, y: a.y + a.h / 2, w: a.w, h: a.h } : null; };
+const anchorVid = () => { const a = anchorCover(); return a ? { x: a.x + a.w / 2, y: a.y + a.h / 2, w: a.w, h: a.h } : null; };
+// the same anchor in fractions of the whole picture (the video sits in a box on the canvas)
+const anchorObj = () => {
+  const a = anchorVid(); if (!a || !sceneActive()) return a;
+  const b = S.scene.box, fx = b.x - b.w / 2, fy = b.y - b.h / 2;
+  return { x: fx + a.x * b.w, y: fy + a.y * b.h, w: a.w * b.w, h: a.h * b.h };
+};
 const _mctx = document.createElement("canvas").getContext("2d");
 const cr = font => cellRatio(_mctx, font);
 function buildCues(forExport) {
   if (!S.video) return [];
   const ns = C.NO_SPACE.includes(S.tgtLang);
   // lines are wrapped to the width of the caption zone (the cover-up that holds the captions, or the band at the bottom) and never longer than the chosen number of characters
-  const meas = makeMeasure(_mctx, S.video.w, S.video.h, S.style, anchorObj()), ch = Math.max(8, num(S.style.chars, 26));
+  const [cw, chh] = canvasDims();
+  const meas = makeMeasure(_mctx, cw, chh, S.style, anchorObj()), ch = Math.max(8, num(S.style.chars, 26));
   const width = s => Math.max(1000 * s.length / ch, meas(s));
   const cues = C.buildCues(S.segs, text => { const l = C.wrapLines(text, width, 1000, ns); return l.length ? l : [""]; }, { maxLines: 2, forExport });
   // Two captions must never be on screen at once: sort by start and cut each one where the next begins
@@ -715,7 +767,7 @@ function syncLock() {
 }
 function changed() {
   S.cues = buildCues(false);
-  $("#btnExport").disabled = !S.segs.some(g => (g.tr || "").trim());
+  $("#btnExport").disabled = !S.video;
   lastKey = "\u0000"; noAnim = true;
   syncLock(); renderTimeline();
   if ($("#rows").children.length === S.segs.length) refreshWarn();
@@ -732,13 +784,305 @@ function fit() {
   if (!S.video) return;
   const wrap = $("#stageWrap"), aw = wrap.clientWidth, ah = wrap.clientHeight;
   if (aw < 20 || ah < 20) return;
-  const r = S.video.w / S.video.h; let w = aw, h = w / r;
+  const r = sceneAr(); let w = aw, h = w / r;
   if (h > ah) { h = ah; w = h * r; }
   stage.style.width = Math.floor(w) + "px"; stage.style.height = Math.floor(h) + "px";
-  lastKey = "\u0000"; lastCv = ""; noAnim = true;
+  lastKey = "\u0000"; lastCv = ""; noAnim = true; pvT = -1;
+  renderSceneUi();
 }
 new ResizeObserver(fit).observe($("#stageWrap"));
 vid.addEventListener("loadedmetadata", () => { fit(); if (S.video && S.video.off > 0) seek(0); });
+/* ---------- scene: format, background, video box, texts (the model and its rules are in scene.js) ---------- */
+const sceneActive = () => !!(S.video && S.scene && !Sc.isIdentity(S.scene));
+const sceneAr = () => (S.scene ? Sc.canvasAspect(S.scene.format, S.video.w, S.video.h) : S.video.w / S.video.h);
+// size of the finished picture in pixels (the base for line breaking, not an export size)
+const canvasDims = () => (S.scene && S.scene.format !== "original" ? Sc.outputSize(S.scene.format, S.video.w, S.video.h, 1080) : [S.video.w, S.video.h]);
+const cleanTrim = (tr, dur) => { const a = clamp(num(tr && tr.a), 0, Math.max(0, dur - 0.5)), b = clamp(num(tr && tr.b, dur), a + 0.5, dur); return { a: +a.toFixed(3), b: +b.toFixed(3) }; };
+
+// The frame of the last clip is offered again for the next one (a series keeps its look). The box is kept when the video has the same shape.
+function rememberedScene(info) {
+  const fresh = Sc.defaultScene("original", info.w, info.h);
+  if (!SET.keepScene) return fresh;
+  try {
+    const raw = JSON.parse(store.get("ss_scene", "null"));
+    if (!raw || !raw.scene) return fresh;
+    let sc = Sc.cleanScene(raw.scene, info.w, info.h);
+    const same = raw.src && Math.abs(raw.src.w / raw.src.h - info.w / info.h) < 0.01;
+    if (!same) sc = Sc.withFormat(sc, sc.format, info.w, info.h);
+    if (sc.bg.type === "image") {
+      if (sc.bg.img && raw.img) loadImg(sc.bg.img, raw.img); else sc.bg.type = "color";
+    }
+    return sc;
+  } catch (e) { return fresh; }
+}
+function rememberScene() {
+  if (!SET.keepScene || !S.scene || !S.video) return;
+  if (Sc.isIdentity(S.scene)) { store.del("ss_scene"); return; }
+  const o = { scene: S.scene, src: { w: S.video.w, h: S.video.h } };
+  const img = S.scene.bg.img && S.imgData[S.scene.bg.img];
+  if (img && img.length < 900000) o.img = img;
+  store.set("ss_scene", JSON.stringify(o));
+}
+
+const sceneUi = $("#sceneUi");
+let pvDirty = true;
+// With a scene the preview is the same drawing as the export (without captions, those are drawn on top as HTML so they can be dragged).
+function paintScene() {
+  if (!sceneActive()) return;
+  if (!pvDirty && vid.currentTime === pvT && vid.paused) return;
+  const [W, H] = Sc.outputSize(S.scene.format, S.video.w, S.video.h, 540);
+  if (pvc.width !== W || pvc.height !== H) { pvc.width = W; pvc.height = H; }
+  drawFrame(pvx, W, H, vid, ct(), sceneState(false));
+  pvT = vid.currentTime; pvDirty = false;
+}
+function sceneState(captions) {
+  return { cues: captions ? buildCues(true) : [], style: S.style, covers: S.covers, imgs: S.imgs, anchor: anchorVid(), scene: S.scene,
+    src: { w: S.video.w, h: S.video.h }, hasVideo: S.video.hasVideo !== false, showCaptions: captions };
+}
+function applySceneStage() {
+  stage.classList.toggle("scene", sceneActive());
+  const cv = $("#covers");
+  if (sceneActive()) {            // the cover-ups are measured against the video, so their layer sits exactly on the video box
+    const b = S.scene.box;
+    Object.assign(cv.style, { left: (b.x - b.w / 2) * 100 + "%", top: (b.y - b.h / 2) * 100 + "%", width: b.w * 100 + "%", height: b.h * 100 + "%", right: "auto", bottom: "auto" });
+  } else cv.style.cssText = "";
+  pvDirty = true; pvT = -1; lastCv = "";
+}
+// every change of the scene goes through here: stage shape, preview, line breaks, save
+function sceneChanged() {
+  if (!S.video || !S.scene) return;
+  applySceneStage(); fit(); changed();
+}
+function setScene(next, panel = true) {
+  S.scene = Sc.cleanScene(next, S.video.w, S.video.h);
+  if (panel) renderFramePanel();
+  sceneChanged();
+}
+
+/* handles on the picture (frame tab): drag to move, corners resize, sides crop, wheel zooms */
+const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+function textBounds(l, W, H) {
+  const fs = Math.max(8, Math.round(H * l.size / 100)), em = fs / cr(l.font);
+  _mctx.save(); _mctx.font = '700 ' + em.toFixed(2) + 'px "' + l.font + '", "Segoe UI", sans-serif';
+  const lines = Sc.wrapLines(l.text || " ", s => _mctx.measureText(s).width, W * 0.88);
+  const w = Math.min(Math.max(...lines.map(s => _mctx.measureText(s).width)) + 2 * PADX * fs, W * 0.98), h = lines.length * fs + 2 * PADY * fs;
+  _mctx.restore();
+  return { x: l.x * W - w / 2, y: clamp(l.y * H, h / 2, H - h / 2) - h / 2, w, h };
+}
+function renderSceneUi() {
+  const on = !!(S.video && S.scene && S.tab === "frame");
+  sceneUi.hidden = !on;
+  if (!on) return;
+  sceneUi.querySelectorAll(".bx").forEach(x => x.remove());
+  const W = stage.clientWidth, H = stage.clientHeight, b = S.scene.box;
+  const px = (el, x, y, w, h) => { el.style.left = x + "px"; el.style.top = y + "px"; el.style.width = w + "px"; el.style.height = h + "px"; };
+  const v = document.createElement("div"); v.className = "bx video" + (S.selText ? "" : " sel");
+  v.title = t("boxHint");
+  px(v, (b.x - b.w / 2) * W, (b.y - b.h / 2) * H, b.w * W, b.h * H);
+  HANDLES.forEach(h => { const i = document.createElement("i"); i.className = "hnd"; i.dataset.h = h; v.appendChild(i); });
+  sceneUi.appendChild(v);
+  S.scene.texts.forEach(l => {
+    if (!String(l.text).trim()) return;
+    const r = textBounds(l, W, H), d = document.createElement("div");
+    d.className = "bx text" + (l.id === S.selText ? " sel" : ""); d.dataset.id = l.id;
+    px(d, r.x, r.y, r.w, r.h); sceneUi.appendChild(d);
+  });
+}
+sceneUi.addEventListener("pointerdown", e => {
+  const el = e.target.closest(".bx"); if (!el || S.busy) return;
+  e.preventDefault(); e.stopPropagation();
+  const W = stage.clientWidth, H = stage.clientHeight, x0 = e.clientX, y0 = e.clientY;
+  const isText = el.classList.contains("text"), hnd = e.target.dataset && e.target.dataset.h;
+  S.selText = isText ? el.dataset.id : null;
+  const id = S.selText, o = isText ? { ...S.scene.texts.find(l => l.id === id) } : { ...S.scene.box };
+  let moved = false;
+  const guide = (gx, gy) => { $("#snapV").hidden = !gx; $("#snapH").hidden = !gy; };
+  const move = ev => {
+    if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return;
+    moved = true;
+    const dx = (ev.clientX - x0) / W, dy = (ev.clientY - y0) / H;
+    if (isText) {
+      const nx = Sc.snapTo(clamp(o.x + dx, 0, 1)), ny = Sc.snapTo(clamp(o.y + dy, 0, 1));
+      editText(id, l => { l.x = nx; l.y = ny; }, false); guide(nx === 0.5, ny === 0.5);
+    } else {
+      const nb = hnd ? Sc.resizeBox(o, hnd, dx, dy) : Sc.moveBox(o, dx, dy);
+      if (!hnd) { nb.x = Sc.snapTo(nb.x); nb.y = Sc.snapTo(nb.y); guide(nb.x === 0.5, nb.y === 0.5); }
+      S.scene = { ...S.scene, box: nb }; sceneChanged();
+    }
+  };
+  const up = () => {
+    window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
+    guide(false, false); renderFramePanel(); renderSceneUi(); if (moved) snap();
+  };
+  window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+  renderFramePanel(); renderSceneUi();
+});
+stage.addEventListener("wheel", e => {
+  if (S.tab !== "frame" || !S.video || !S.scene) return;
+  const r = stage.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height, b = S.scene.box;
+  if (Math.abs(fx - b.x) > b.w / 2 || Math.abs(fy - b.y) > b.h / 2) return;
+  e.preventDefault();
+  S.scene = { ...S.scene, zoom: clamp(S.scene.zoom * (e.deltaY < 0 ? 1.06 : 1 / 1.06), 1, 4) };
+  renderFramePanel(); sceneChanged();
+}, { passive: false });
+
+/* texts on the picture */
+function editText(id, fn, panel = true) {
+  const texts = S.scene.texts.map(l => { if (l.id !== id) return l; const c = { ...l }; fn(c); return Sc.cleanText(c); });
+  S.scene = { ...S.scene, texts };
+  if (panel) renderFramePanel();
+  sceneChanged();
+}
+function addText() {
+  if (S.scene.texts.length >= Sc.MAX_TEXTS) return;
+  const l = Sc.newText({ text: t("txNew"), y: 0.1 + 0.09 * S.scene.texts.length });
+  S.selText = l.id; setScene({ ...S.scene, texts: [...S.scene.texts, l] }); snap();
+}
+function deleteText(id) {
+  S.selText = null; setScene({ ...S.scene, texts: S.scene.texts.filter(l => l.id !== id) }); snap();
+}
+const selTextObj = () => (S.scene && S.scene.texts.find(l => l.id === S.selText)) || null;
+
+/* the frame panel: shows the scene, every control changes the scene through setScene */
+const FM_HINT = { original: "fmHintOriginal", "9:16": "fmHint916", "1:1": "fmHint11", "4:5": "fmHint45", "16:9": "fmHint169" };
+function renderFramePanel() {
+  if (!S.scene || !S.video) return;
+  const sc = S.scene, bg = sc.bg, set = (id, v) => { const el = $("#" + id); if (document.activeElement !== el) el.value = v; };
+  $$("#fmtSeg button").forEach(b => b.classList.toggle("on", b.dataset.f === sc.format));
+  $("#accFormatV").textContent = sc.format === "original" ? t("fmOriginal") : sc.format;
+  $("#fmtHint").textContent = t(FM_HINT[sc.format]);
+  $$("#bgSeg button").forEach(b => b.classList.toggle("on", b.dataset.b === bg.type));
+  $("#accBgV").textContent = t({ color: "bgColor", image: "bgImage", video: "bgVideo" }[bg.type]);
+  $("#bgColorW").hidden = bg.type !== "color"; $("#bgImgW").hidden = bg.type !== "image";
+  $("#bgBlurW").hidden = bg.type !== "video"; $("#bgDimW").hidden = bg.type === "color";
+  set("bgCol", bg.color); $("#bgImgName").textContent = bg.img ? t("picChosen") : t("picNone");
+  set("bgBlur", bg.blur); $("#bgBlurV").textContent = Math.round(bg.blur);
+  set("bgDim", bg.dim); $("#bgDimV").textContent = Math.round(bg.dim * 100) + "%";
+  set("bxZoom", sc.zoom); $("#bxZoomV").textContent = sc.zoom.toFixed(2) + "x";
+  set("bxPx", sc.px); set("bxPy", sc.py);
+  set("bxRound", sc.radius); $("#bxRoundV").textContent = Math.round(sc.radius * 100) + "%";
+  $("#accTextsV").textContent = sc.texts.length ? String(sc.texts.length) : "";
+  const list = $("#txList"); list.innerHTML = "";
+  sc.texts.forEach((l, i) => {
+    const b = document.createElement("button"); b.className = "chip tx" + (l.id === S.selText ? " on" : "");
+    b.textContent = (i + 1) + ". " + (l.text.trim().slice(0, 18) || "...");
+    b.onclick = () => { S.selText = l.id; renderFramePanel(); renderSceneUi(); };
+    list.appendChild(b);
+  });
+  $("#txAdd").disabled = sc.texts.length >= Sc.MAX_TEXTS;
+  const l = selTextObj(); $("#txProps").hidden = !l;
+  if (l) {
+    set("txText", l.text); set("txFont", l.font); set("txSize", l.size); $("#txSizeV").textContent = l.size.toFixed(1);
+    set("txColor", l.color); set("txOutC", l.outlineColor); set("txOut", l.outline); $("#txOutV").textContent = String(l.outline);
+    $("#txBox").checked = l.box; $("#txBoxW").hidden = !l.box; set("txBoxC", l.boxColor); set("txBoxO", l.boxOpacity); $("#txBoxOV").textContent = Math.round(l.boxOpacity * 100) + "%";
+    set("txAnim", l.anim);
+    const whole = l.from == null && l.to == null; $("#txWhole").checked = whole; $("#txTimeW").hidden = whole;
+    set("txFrom", l.from == null ? 0 : l.from); set("txTo", l.to == null ? S.video.dur : l.to);
+  }
+  $("#scKeep").checked = !!SET.keepScene;
+  renderSceneTpl();
+}
+$$("#fmtSeg button").forEach(b => b.onclick = () => { setScene(Sc.withFormat(S.scene, b.dataset.f, S.video.w, S.video.h)); snap(); });
+$$("#bgSeg button").forEach(b => b.onclick = () => {
+  if (b.dataset.b === "image" && !S.scene.bg.img) { S.imgFor = "bg"; $("#imgInput").click(); return; }
+  setScene({ ...S.scene, bg: { ...S.scene.bg, type: b.dataset.b } }); snap();
+});
+const bgEdit = (k, fn) => e => { setScene({ ...S.scene, bg: { ...S.scene.bg, [k]: fn(e.target.value) } }, false); $("#bgBlurV").textContent = Math.round(S.scene.bg.blur); $("#bgDimV").textContent = Math.round(S.scene.bg.dim * 100) + "%"; };
+$("#bgCol").oninput = bgEdit("color", v => v);
+$("#bgBlur").oninput = bgEdit("blur", num);
+$("#bgDim").oninput = bgEdit("dim", num);
+$("#bgPick").onclick = () => { S.imgFor = "bg"; $("#imgInput").click(); };
+const boxFmt = () => Sc.canvasAspect(S.scene.format, S.video.w, S.video.h);
+$("#bxFit").onclick = () => { setScene({ ...S.scene, box: Sc.fitBox("contain", boxFmt(), S.video.w / S.video.h), zoom: 1, px: 0, py: 0 }); snap(); };
+$("#bxFill").onclick = () => { setScene({ ...S.scene, box: Sc.fitBox("fill", boxFmt(), S.video.w / S.video.h) }); snap(); };
+["Top", "Mid", "Bot"].forEach(k => { $("#bx" + k).onclick = () => { setScene({ ...S.scene, box: Sc.alignBox(S.scene.box, { Top: "top", Mid: "middle", Bot: "bottom" }[k]) }); snap(); }; });
+const boxEdit = k => e => { setScene({ ...S.scene, [k]: num(e.target.value) }, false); renderFramePanel(); };
+$("#bxZoom").oninput = boxEdit("zoom"); $("#bxPx").oninput = boxEdit("px"); $("#bxPy").oninput = boxEdit("py"); $("#bxRound").oninput = boxEdit("radius");
+["bxZoom", "bxPx", "bxPy", "bxRound", "bgBlur", "bgDim", "bgCol"].forEach(id => $("#" + id).addEventListener("change", () => snap()));
+$("#txAdd").onclick = addText;
+$("#txDel").onclick = () => { if (S.selText) deleteText(S.selText); };
+const txBind = (id, fn, ev = "input") => $("#" + id).addEventListener(ev, e => { if (S.selText) editText(S.selText, l => fn(l, e.target), false); });
+txBind("txText", (l, el) => { l.text = el.value; }); txBind("txFont", (l, el) => { l.font = el.value; });
+txBind("txSize", (l, el) => { l.size = num(el.value, 5); }); txBind("txColor", (l, el) => { l.color = el.value; }); txBind("txOutC", (l, el) => { l.outlineColor = el.value; });
+txBind("txOut", (l, el) => { l.outline = num(el.value); }); txBind("txBoxC", (l, el) => { l.boxColor = el.value; }); txBind("txBoxO", (l, el) => { l.boxOpacity = num(el.value, 0.6); });
+txBind("txAnim", (l, el) => { l.anim = el.value; }, "change");
+txBind("txFrom", (l, el) => { l.from = el.value === "" ? null : num(el.value); }); txBind("txTo", (l, el) => { l.to = el.value === "" ? null : num(el.value); });
+$("#txBox").onchange = e => { if (S.selText) editText(S.selText, l => { l.box = e.target.checked; }); snap(); };
+$("#txWhole").onchange = e => { if (!S.selText) return; editText(S.selText, l => { if (e.target.checked) { l.from = null; l.to = null; } else { l.from = +ct().toFixed(1); l.to = +Math.min(ct() + 3, S.video.dur).toFixed(1); } }); snap(); };
+$("#txFromNow").onclick = () => { if (S.selText) editText(S.selText, l => { l.from = +ct().toFixed(2); }); snap(); };
+$("#txToNow").onclick = () => { if (S.selText) editText(S.selText, l => { l.to = +ct().toFixed(2); }); snap(); };
+["txText", "txFont", "txSize", "txColor", "txOutC", "txOut", "txBoxC", "txBoxO", "txFrom", "txTo"].forEach(id => $("#" + id).addEventListener("change", () => { renderFramePanel(); snap(); }));
+$("#scKeep").onchange = e => { SET.keepScene = e.target.checked; saveSet(); if (!SET.keepScene) store.del("ss_scene"); };
+
+/* saved frames (templates) */
+const SCENE_TPL_MAX = 8, SCENE_TPL_IMG_MAX = 900000;
+const getSceneTpls = () => { try { const o = JSON.parse(store.get("ss_scenes", "{}")); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } };
+function renderSceneTpl() {
+  const box = $("#scList"); box.innerHTML = "";
+  Object.entries(getSceneTpls()).forEach(([name, tp]) => {
+    const b = document.createElement("button"); b.className = "chip"; b.textContent = name;
+    b.onclick = () => applySceneTpl(tp);
+    const x = document.createElement("button"); x.className = "chip x"; x.textContent = "x"; x.title = t("tplDel");
+    x.onclick = () => { if (!confirm(t("tplDelQ", name))) return; const all = getSceneTpls(); delete all[name]; store.set("ss_scenes", JSON.stringify(all)); renderSceneTpl(); };
+    box.append(b, x);
+  });
+}
+function applySceneTpl(tp) {
+  const sc0 = Sc.fromTemplate(tp && tp.scene, S.video.w, S.video.h); if (!sc0) return;
+  let sc = sc0;
+  const same = tp.src && Math.abs(tp.src.w / tp.src.h - S.video.w / S.video.h) < 0.01;
+  if (!same) sc = Sc.withFormat(sc, sc.format, S.video.w, S.video.h);
+  if (sc.bg.type === "image") { if (sc.bg.img && tp.img) loadImg(sc.bg.img, tp.img); else sc.bg.type = "color"; }
+  S.selText = null; setScene(sc); snap();
+}
+$("#scSave").onclick = () => {
+  const name = (prompt(t("scName")) || "").trim().slice(0, 40); if (!name || name === "__proto__") return;
+  const all = getSceneTpls();
+  if (!all[name] && Object.keys(all).length >= SCENE_TPL_MAX) { toast(t("scFull")); return; }
+  const o = { scene: Sc.toTemplate(S.scene), src: { w: S.video.w, h: S.video.h } };
+  const img = S.scene.bg.img && S.imgData[S.scene.bg.img];
+  if (img) { if (img.length < SCENE_TPL_IMG_MAX) o.img = img; else { o.scene.bg = { ...o.scene.bg, type: "color", img: "" }; toast(t("scBig")); } }
+  all[name] = o; store.set("ss_scenes", JSON.stringify(all)); renderSceneTpl(); toast(t("scSaved"));
+};
+
+/* ---------- trim: the part of the clip that is exported ---------- */
+const trimOn = () => !!(S.video && S.trim && (S.trim.a > 0.04 || S.trim.b < S.video.dur - 0.04));
+function renderTrim() {
+  if (!S.video || !S.trim) return;
+  const D = S.video.dur, a = S.trim.a / D * 100, b = S.trim.b / D * 100;
+  $("#trimL").style.width = a + "%"; $("#trimR").style.width = (100 - b) + "%";
+  $("#hIn").style.left = a + "%"; $("#hOut").style.left = b + "%";
+  $("#trimInfo").textContent = trimOn() ? t("trimInfo", fmt(S.trim.a), fmt(S.trim.b), fmtDur(S.trim.b - S.trim.a)) : t("trimAll", fmtDur(D));
+}
+function setTrim(which) {
+  if (!S.video || !S.trim) return;
+  const D = S.video.dur, tm = clamp(ct(), 0, D);
+  S.trim = cleanTrim(which === "in" ? { a: Math.min(tm, S.trim.b - 0.5), b: S.trim.b } : { a: S.trim.a, b: Math.max(tm, S.trim.a + 0.5) }, D);
+  renderTrim(); changed(); snap();
+}
+function dragTrim(which) {
+  const r = $("#tl").getBoundingClientRect(), D = S.video.dur;
+  const move = ev => {
+    const tm = clamp((ev.clientX - r.left) / r.width, 0, 1) * D;
+    S.trim = cleanTrim(which === "in" ? { a: Math.min(tm, S.trim.b - 0.5), b: S.trim.b } : { a: S.trim.a, b: Math.max(tm, S.trim.a + 0.5) }, D);
+    seek(which === "in" ? S.trim.a : S.trim.b); renderTrim(); changed();
+  };
+  const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); snap(); };
+  window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+}
+$("#btnIn").onclick = () => setTrim("in"); $("#btnOut").onclick = () => setTrim("out");
+$("#btnTrimReset").onclick = () => { if (!S.video) return; S.trim = { a: 0, b: S.video.dur }; renderTrim(); changed(); snap(); };
+
+/* ---------- fixing the warnings of the caption list (rules and tests: captions.js autoFix) ---------- */
+$("#btnFix").onclick = () => {
+  if (!S.video || !S.segs.length) { toast(t("fixNone")); return; }
+  clearTimeout(saveTimer); snap();                      // what was before stays one Ctrl+Z away
+  const r = Cap.autoFix(S.segs, S.video.dur);
+  if (!r.total) { toast(t("fixNone")); return; }
+  S.segs = r.segs; S.openSeg = null; renderRows(); changed(); snap();
+  toast(t("fixDone", r.total, r.left) + (r.left ? " " + t("fixLeft", r.left) : ""), 9000);
+};
+
 /* ---------- safe picture: the video is also drawn on a canvas, for computers where the plain video element stays black ---------- */
 const pvc = $("#pvc"), pvx = pvc.getContext("2d");
 let pvT = -1, pvW = 0;
@@ -753,7 +1097,7 @@ const applyView = () => { stage.classList.toggle("safe", SET.view === "safe"); p
 ["seeked", "loadeddata", "canplay", "emptied"].forEach(ev => vid.addEventListener(ev, () => { pvT = -1; }));
 const togglePlay = () => {
   if (!S.video) return;
-  if (vid.paused) { if (ct() >= S.video.dur - 0.1) seek(0); vid.play().catch(() => {}); } else vid.pause();
+  if (vid.paused) { if (ct() >= S.trim.b - 0.1 || ct() < S.trim.a - 0.02) seek(S.trim.a); vid.play().catch(() => {}); } else vid.pause();
 };
 const updPlay = () => { $("#play").textContent = t(vid.paused ? "play" : "pause"); };
 $("#play").onclick = togglePlay;
@@ -767,6 +1111,9 @@ document.addEventListener("keydown", e => {
   if (typing || !S.video || S.view !== "editor" || S.busy) return;
   if (e.code === "Space" && tag !== "select" && tag !== "button") { e.preventDefault(); togglePlay(); }
   else if (e.key === "Delete" && S.tab === "hide" && S.sel) deleteCover(S.sel);
+  else if (e.key === "Delete" && S.tab === "frame" && S.selText) deleteText(S.selText);
+  else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "i") setTrim("in");
+  else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "o") setTrim("out");
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }
   else if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
@@ -798,6 +1145,13 @@ function renderTimeline() {
     d.style.left = (s / D * 100) + "%"; d.style.width = Math.max((e - s) / D * 100, 0.3) + "%";
     d.title = t("tabCovers"); box.appendChild(d);
   });
+  ((S.scene && S.scene.texts) || []).forEach(l => {
+    const s = l.from == null ? 0 : l.from, e = l.to == null ? D : Math.min(l.to, D); if (e <= s) return;
+    const d = document.createElement("div"); d.className = "tlb txt"; d.dataset.tx = l.id;
+    d.style.left = (s / D * 100) + "%"; d.style.width = Math.max((e - s) / D * 100, 0.3) + "%";
+    d.title = l.text; box.appendChild(d);
+  });
+  renderTrim();
 }
 function dragCaption(e, blk) {
   const tl = $("#tl"), g = S.segs[+blk.dataset.i]; if (!g) return false;
@@ -824,11 +1178,14 @@ function dragCaption(e, blk) {
 $("#tl").addEventListener("pointerdown", e => {
   if (!S.video) return; e.preventDefault();
   const tl = $("#tl");
+  if (e.target.id === "hIn" || e.target.id === "hOut") { dragTrim(e.target.id === "hIn" ? "in" : "out"); return; }
   const blk = e.target.closest && e.target.closest(".tlb.cap");
   if (blk && !S.busy && dragCaption(e, blk)) return;
   const go = ev => { const r = tl.getBoundingClientRect(); seek(clamp((ev.clientX - r.left) / r.width, 0, 1) * S.video.dur); };
   const cv = e.target.dataset && e.target.dataset.cov;
   if (cv) { S.sel = cv; renderCoverPanel(); lastCv = ""; }
+  const tx = e.target.dataset && e.target.dataset.tx;
+  if (tx) { S.selText = tx; switchTab("frame"); }
   go(e);
   const up = () => { window.removeEventListener("pointermove", go); window.removeEventListener("pointerup", up); };
   window.addEventListener("pointermove", go); window.addEventListener("pointerup", up);
@@ -944,7 +1301,7 @@ function renderCovers() {
     d.className = "cv" + (vis ? "" : " ghostcv") + (c.id === S.sel && editing ? " sel" : "");
     d.dataset.id = c.id;
     d.style.left = c.x * 100 + "%"; d.style.top = c.y * 100 + "%"; d.style.width = c.w * 100 + "%"; d.style.height = c.h * 100 + "%";
-    if (vis) {
+    if (vis && !sceneActive()) {            // with a scene the canvas draws the cover-ups itself, the boxes here are only handles
       if (c.type === "solid") d.style.background = rgba(c.color, c.opacity);
       else if (c.type === "blur") {
         const sig = clamp(Math.min(c.w * S.video.w, c.h * S.video.h) / 6, 3, 40) * (H / S.video.h);
@@ -960,7 +1317,7 @@ $("#covers").addEventListener("pointerdown", e => {
   e.preventDefault(); e.stopPropagation();
   const c = S.covers.find(x => x.id === el.dataset.id); if (!c) return;
   S.sel = c.id;
-  const r = layer.getBoundingClientRect(), mode = e.target.classList.contains("hd") ? "size" : "move";
+  const r = $("#covers").getBoundingClientRect(), mode = e.target.classList.contains("hd") ? "size" : "move";
   const sx = e.clientX, sy = e.clientY, o = { x: c.x, y: c.y, w: c.w, h: c.h };
   const move = ev => {
     const dx = (ev.clientX - sx) / r.width, dy = (ev.clientY - sy) / r.height;
@@ -976,10 +1333,12 @@ $("#covers").addEventListener("pointerdown", e => {
 $("#cap").addEventListener("pointerdown", e => {
   if (S.tab !== "hide") return;
   e.preventDefault();
-  const r = layer.getBoundingClientRect();
+  const r = $("#covers").getBoundingClientRect(), lr = layer.getBoundingClientRect();
   const p = ev => [clamp((ev.clientX - r.left) / r.width, 0, 1), clamp((ev.clientY - r.top) / r.height, 0, 1)];
   const [x0, y0] = p(e), box = $("#drawBox"); box.hidden = false;
-  const upd = ev => { const [x1, y1] = p(ev); box.style.left = Math.min(x0, x1) * 100 + "%"; box.style.top = Math.min(y0, y1) * 100 + "%"; box.style.width = Math.abs(x1 - x0) * 100 + "%"; box.style.height = Math.abs(y1 - y0) * 100 + "%"; };
+  // the dashed rectangle is shown in stage coordinates, the new cover-up is stored in fractions of the video
+  const upd = ev => { const [x1, y1] = p(ev), px = f => (r.left - lr.left + f * r.width) / lr.width * 100, py = f => (r.top - lr.top + f * r.height) / lr.height * 100;
+    box.style.left = px(Math.min(x0, x1)) + "%"; box.style.top = py(Math.min(y0, y1)) + "%"; box.style.width = Math.abs(x1 - x0) * r.width / lr.width * 100 + "%"; box.style.height = Math.abs(y1 - y0) * r.height / lr.height * 100 + "%"; };
   upd(e);
   const up = ev => {
     window.removeEventListener("pointermove", upd); window.removeEventListener("pointerup", up);
@@ -996,16 +1355,24 @@ function addCover(x, y, w, h) {
 function pickImage(c) { S.imgFor = c.id; $("#imgInput").click(); }
 $("#imgInput").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-  const c = S.covers.find(x => x.id === S.imgFor); if (!c) return;
+  const forBg = S.imgFor === "bg";
+  const c = forBg ? null : S.covers.find(x => x.id === S.imgFor); if (!c && !forBg) return;
   try {
     const bmp = await createImageBitmap(f);
-    const sc = Math.min(1, 1000 / Math.max(bmp.width, bmp.height));
+    const sc = Math.min(1, (forBg ? 1920 : 1000) / Math.max(bmp.width, bmp.height));
     const cv = document.createElement("canvas"); cv.width = Math.max(1, Math.round(bmp.width * sc)); cv.height = Math.max(1, Math.round(bmp.height * sc));
     cv.getContext("2d").drawImage(bmp, 0, 0, cv.width, cv.height);
     const id = uid();
+    if (forBg) {
+      // a full-bleed background does not need transparency: JPEG keeps the saved project small
+      loadImg(id, cv.toDataURL("image/jpeg", 0.85));
+      S.scene = { ...S.scene, bg: { ...S.scene.bg, type: "image", img: id } };
+      renderFramePanel(); sceneChanged(); snap();
+      return;
+    }
     loadImg(id, cv.toDataURL(/png|gif|webp/.test(f.type) ? "image/png" : "image/jpeg", 0.88));
     c.img = id; renderCoverPanel(); renderCovers(); changed();
-  } catch (err) { toast(t("imgFail")); }
+  } catch (err) { toast(t(forBg ? "bgFail" : "imgFail")); }
 };
 function deleteCover(id) { S.covers = S.covers.filter(c => c.id !== id); if (S.sel === id) S.sel = null; renderCoverPanel(); renderCovers(); changed(); }
 const coverNames = () => ({ solid: t("tSolid"), blur: t("tBlur"), image: t("tImage") });
@@ -1234,10 +1601,13 @@ $("#btnSaveTpl").onclick = () => {
 function switchTab(name) {
   S.tab = name;
   $$(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
-  ["lines", "look", "hide"].forEach(k => { $("#p-" + k).hidden = k !== name; });
+  ["frame", "lines", "look", "hide"].forEach(k => { $("#p-" + k).hidden = k !== name; });
   layer.classList.toggle("editing", name === "hide");
   if (name === "hide") renderCoverPanel();
+  if (name === "frame") renderFramePanel();
   lastKey = "\u0000"; lastCv = ""; noAnim = true;
+  renderSceneUi();
+  if (S.view === "editor") setStep(viewStep());
 }
 $$(".tabs button").forEach(b => b.onclick = () => switchTab(b.dataset.tab));
 
@@ -1354,7 +1724,7 @@ async function runPipeline(steps) {
   const notes = [];
   try {
     await runJob(t("working"), async upd => {
-      setStep(steps.includes("transcribe") ? 2 : 3);
+      setStep(3);
       if (steps.includes("transcribe")) {
         const full = await getAudio(upd); checkCancel();
         const audio = sliceAudio(full, v.t0, v.t0 + v.dur);
@@ -1368,8 +1738,9 @@ async function runPipeline(steps) {
         notes.push(t("langUsed", langName(r.lang)) + " " + t("engineUsed", r.engine === "local" ? t("engLocal", S.device === "webgpu" ? "GPU" : "CPU") : REMOTE[r.engine].name));
         if (!S.segs.length) { notes.push(t("noSpeech")); return; }
         if (SET.fixText && SET.gkey) await fixTexts(upd, 0.66, 0.72, notes);
+        // translation is optional: without it the captions stay in the spoken language
+        if (!steps.includes("translate")) { S.segs.forEach(g => { g.tr = g.src; }); S.tgtLang = S.srcLang; }
       }
-      if (steps.includes("translate") && S.segs.length) setStep(3);
       if (steps.includes("translate") && S.segs.length) await translateAll(upd, steps.includes("transcribe") ? 0.72 : 0.05, 0.96, notes);
     });
   } catch (e) { reportError(e); }
@@ -1377,8 +1748,8 @@ async function runPipeline(steps) {
   setStep(viewStep()); ensureWave();
   if (notes.length) toast(notes.join(" "), 9000);
 }
-$("#btnGo").onclick = () => runPipeline(["transcribe", "translate"]);
-$("#btnListen").onclick = () => { if (!S.segs.length || confirm(t("reTranscribeQ"))) runPipeline(["transcribe", "translate"]); };
+$("#btnGo").onclick = () => runPipeline(pipeSteps());
+$("#btnListen").onclick = () => { if (!S.segs.length || confirm(t("reTranscribeQ"))) runPipeline(pipeSteps()); };
 $("#btnTrAll").onclick = () => { if (!S.segs.length) return; if (confirm(t("reTranslateQ"))) runPipeline(["translate"]); };
 
 /* ---------- export, frame check, test clip (the browser draws and records) ---------- */
@@ -1387,13 +1758,11 @@ function pickMime() {
   const c = ["video/mp4;codecs=avc1.640028,mp4a.40.2", "video/mp4;codecs=avc1,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
   return c.find(m => MediaRecorder.isTypeSupported(m)) || "";
 }
-function outSize(minSide) {
-  const v = S.video, sc = Math.min(1, minSide / Math.min(v.w, v.h));
-  return [even(v.w * sc), even(v.h * sc)];
-}
+// size of the exported picture: the chosen format at the chosen size (the original format is never enlarged)
+function outSize(minSide) { return Sc.outputSize(S.scene.format, S.video.w, S.video.h, minSide); }
 function exportState() {
-  const a = anchorCover();
-  return { cues: buildCues(true), style: S.style, covers: S.covers, imgs: S.imgs, anchor: anchorObj() };
+  const st = sceneState(S.exCaps !== "without");
+  return st;
 }
 // Plays [from, from+len] of the file in a hidden video, draws each frame with captions on a canvas and records it.
 async function recordRange({ from, len, minSide, bps, onFrac }) {
@@ -1612,20 +1981,30 @@ async function renderRange(opts) {
   return await recordRange(opts);
 }
 
+function updExScene() {
+  const sz = $("#exSize").value, [W, H] = outSize(sz === "original" ? 1080 : +sz), len = S.trim.b - S.trim.a;
+  $("#exScene").textContent = t("exScene", S.scene.format === "original" ? t("fmOriginal") : S.scene.format, W, H, fmtDur(len)) + (S.exCaps === "with" && !S.cues.length ? " " + t("noCapsNote") : "");
+}
 $("#btnExport").onclick = () => {
-  setStep(5);
+  setStep(4);
+  S.exCaps = S.segs.some(g => (g.tr || "").trim()) ? "with" : "without";
+  $("#exCaps").value = S.exCaps;
   $("#exSize").value = SET.fast ? "720" : "original"; $("#exSpeed").value = "normal";
+  updExScene();
   $("#exOptions").hidden = false; $("#exResult").hidden = true; show("mdExport");
 };
+$("#exSize").onchange = updExScene;
+$("#exCaps").onchange = e => { S.exCaps = e.target.value; updExScene(); };
 $("#doExport").onclick = async () => {
   hide("mdExport");
   const sz = $("#exSize").value, high = $("#exSpeed").value === "high";
   const minSide = sz === "original" ? 1080 : +sz, [W, H] = outSize(minSide);
   const bps = clamp(W * H * 30 * (high ? 0.25 : 0.13), 2.5e6, 20e6);
   try {
-    const res = await runJob(t("exporting", 0), upd => renderRange({ from: S.video.off, len: S.video.dur, minSide, bps, onFrac: f => upd(t("exporting", Math.round(f * 100)), f) }), t("exNote"));
+    S.exCaps = $("#exCaps").value;
+    const res = await runJob(t("exporting", 0), upd => renderRange({ from: S.video.off + S.trim.a, len: S.trim.b - S.trim.a, minSide, bps, onFrac: f => upd(t("exporting", Math.round(f * 100)), f) }), t("exNote"));
     const ext = /mp4/.test(res.mime) ? "mp4" : "webm";
-    const name = (S.video.name.replace(/\.[^.]+$/, "") || "video") + "_subtitled." + ext;
+    const name = (S.video.name.replace(/\.[^.]+$/, "") || "video") + (S.exCaps === "without" ? "_clip." : "_subtitled.") + ext;
     if ($("#exLink").dataset.url) URL.revokeObjectURL($("#exLink").dataset.url);
     const url = URL.createObjectURL(res.blob);
     $("#exLink").href = url; $("#exLink").dataset.url = url; $("#exLink").download = name;
@@ -1635,14 +2014,15 @@ $("#doExport").onclick = async () => {
 };
 const srtT = x => { let ms = Math.round(Math.max(0, x) * 1000); const h = Math.floor(ms / 3600000); ms %= 3600000; const m = Math.floor(ms / 60000); ms %= 60000; const s = Math.floor(ms / 1000); ms %= 1000; const p = (n, l = 2) => String(n).padStart(l, "0"); return p(h) + ":" + p(m) + ":" + p(s) + "," + p(ms, 3); };
 $("#btnSrt").onclick = () => {
-  const cues = buildCues(true); if (!cues.length) { toast(t("noLinesYet")); return; }
+  let cues = buildCues(true); if (trimOn()) cues = Cap.cutRange(cues, S.trim.a, S.trim.b);
+  if (!cues.length) { toast(t("noLinesYet")); return; }
   const txt = cues.map((c, i) => (i + 1) + "\n" + srtT(c.s) + " --> " + srtT(c.e) + "\n" + c.lines.join("\n") + "\n").join("\n");
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: "text/plain;charset=utf-8" }));
   a.download = (S.video.name.replace(/\.[^.]+$/, "") || "subtitles") + ".srt"; a.click();
 };
 $("#btnFrame").onclick = async () => {
   if (!S.video) return;
-  vid.pause();
+  vid.pause(); S.exCaps = "with";
   const [W, H] = outSize(1080), cv = document.createElement("canvas"); cv.width = W; cv.height = H;
   try {
     drawFrame(cv.getContext("2d"), W, H, vid, ct(), exportState());
@@ -1654,7 +2034,7 @@ $("#btnFrame").onclick = async () => {
 };
 $("#btnClip").onclick = async () => {
   if (!S.video) return;
-  vid.pause();
+  vid.pause(); S.exCaps = "with";
   const tm = clamp(ct(), 0, Math.max(S.video.dur - 0.5, 0)), len = Math.min(4, S.video.dur - tm);
   try {
     const res = await runJob(t("renderClip"), upd => renderRange({ from: S.video.off + tm, len, minSide: 480, bps: 1.5e6, onFrac: f => upd(t("renderClip"), f) }), t("exNote"));
@@ -1687,7 +2067,7 @@ function syncSettings() {
   $("#setModel").value = SET.model; $("#setEngine").value = SET.engine; $("#setAuto").checked = !!SET.auto; $("#setFast").checked = !!SET.fast;
   $("#setGKey").value = SET.gkey || ""; $("#setGModel").value = SET.gmodel; $("#setPolish").checked = !!SET.polish;
   $("#setGroqKey").value = SET.groqKey || ""; $("#setGroqModel").value = SET.groqModel; $("#setGlossary").value = SET.glossary || ""; $("#setFixText").checked = !!SET.fixText;
-  $("#setView").value = SET.view || "normal"; applyView();
+  $("#setView").value = SET.view || "normal"; applyView(); $("#setNoKeep").checked = !!SET.noKeep;
   $("#setDevice").value = SET.device; $("#setHost").value = SET.host || ""; $("#setAsr").value = SET.asr; $("#setAsrHost").value = SET.asrHost || "";
   $$("#uiSw button").forEach(b => b.classList.toggle("on", b.dataset.ui === SET.ui));
   renderHomeInfo(); renderEng();
@@ -1704,7 +2084,7 @@ const bindSet = (id, key, kind) => {
 bindSet("setLang", "lang"); bindSet("setTgt", "tgt"); bindSet("setModel", "model"); bindSet("setEngine", "engine");
 bindSet("setAuto", "auto", "b"); bindSet("setFast", "fast", "b"); bindSet("setGKey", "gkey", "t"); bindSet("setGModel", "gmodel", "t");
 bindSet("setPolish", "polish", "b"); bindSet("setDevice", "device"); bindSet("setHost", "host", "t"); bindSet("setAsr", "asr"); bindSet("setAsrHost", "asrHost", "t");
-bindSet("setView", "view"); bindSet("setGroqKey", "groqKey", "t"); bindSet("setGroqModel", "groqModel"); bindSet("setGlossary", "glossary", "t"); bindSet("setFixText", "fixText", "b");
+bindSet("setNoKeep", "noKeep", "b"); bindSet("setView", "view"); bindSet("setGroqKey", "groqKey", "t"); bindSet("setGroqModel", "groqModel"); bindSet("setGlossary", "glossary", "t"); bindSet("setFixText", "fixText", "b");
 AUTO.ready.then(() => { if (AUTO.asr) $("#setAsrHost").placeholder = AUTO.asr; if (AUTO.hf) $("#setHost").placeholder = AUTO.hf; });
 $("#btnAsrTest").onclick = async () => {
   await AUTO.ready;
@@ -1714,13 +2094,46 @@ $("#btnAsrTest").onclick = async () => {
 };
 $("#hLang").onchange = e => { SET.lang = e.target.value; setChanged(); };
 $("#hTgt").onchange = e => { SET.tgt = e.target.value; setChanged(); };
+// Each check returns "ok", "bad" (the service refused the key), "net" (not reachable) or "status 500" and so on.
+async function checkGroq(key) {
+  try {
+    const r = await fetch("https://api.groq.com/openai/v1/models", { headers: { Authorization: "Bearer " + key } });
+    return r.ok ? "ok" : r.status === 401 ? "bad" : "status " + r.status;
+  } catch (e) { return "net"; }
+}
+async function checkGemini(key) {
+  try {
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", { headers: { "x-goog-api-key": key } });
+    return r.ok ? "ok" : (r.status === 400 || r.status === 401 || r.status === 403) ? "bad" : "status " + r.status;
+  } catch (e) { return "net"; }
+}
+const checkText = (svc, r) => r === "ok" ? t(svc + "Ok") : r === "bad" ? t(svc + "Bad" + (svc === "groq" ? "Key" : "")) : r === "net" ? t(svc + "NoNet") : svc + ": " + r;
 $("#btnGroqTest").onclick = async () => {
   if (!String(SET.groqKey).trim()) { toast(t("groqNoKey")); return; }
-  try {
-    const r = await fetch("https://api.groq.com/openai/v1/models", { headers: { Authorization: "Bearer " + String(SET.groqKey).trim() } });
-    resetAsr(); toast(r.ok ? t("groqOk") : r.status === 401 ? t("groqBadKey") : "Groq: status " + r.status, 9000);
-  } catch (e) { toast(t("groqNoNet"), 9000); }
+  const r = await checkGroq(String(SET.groqKey).trim()); resetAsr(); toast(checkText("groq", r), 9000);
 };
+["setHost", "setAsrHost"].forEach(id => $("#" + id).addEventListener("change", () => {
+  const k = id === "setHost" ? "host" : "asrHost", v = String(SET[k] || "").replace(/\/+$/, "");
+  if (v && !okHost(v)) { toast(t("badHost"), 9000); SET[k] = ""; setChanged(); }
+}));
+
+/* ---------- setup guide (Priprema): keys, checked on the spot ---------- */
+function openSetup() {
+  $("#suGroq").value = SET.groqKey || ""; $("#suGem").value = SET.gkey || "";
+  ["suGroqRes", "suGemRes"].forEach(id => { $("#" + id).textContent = ""; $("#" + id).className = "mu small"; });
+  show("mdSetup");
+}
+$("#btnSetup").onclick = openSetup;
+async function suTest(inputId, resId, fn, svc, noKeyMsg) {
+  const k = $("#" + inputId).value.trim(), out = $("#" + resId);
+  if (!k) { out.textContent = t(noKeyMsg); out.className = "small bad"; return; }
+  out.textContent = "..."; out.className = "mu small";
+  const r = await fn(k); out.textContent = checkText(svc, r); out.className = "small " + (r === "ok" ? "ok" : "bad");
+}
+$("#suGroqTest").onclick = () => suTest("suGroq", "suGroqRes", checkGroq, "groq", "groqNoKey");
+$("#suGemTest").onclick = () => suTest("suGem", "suGemRes", checkGemini, "gem", "gemNoKey");
+$("#suDone").onclick = () => { SET.groqKey = $("#suGroq").value.trim(); SET.gkey = $("#suGem").value.trim(); SET.setupDone = true; resetAsr(); setChanged(); hide("mdSetup"); };
+$("#suSkip").onclick = () => { SET.setupDone = true; saveSet(); hide("mdSetup"); };
 $("#btnForgetGroq").onclick = () => { SET.groqKey = ""; resetAsr(); setChanged(); toast(t("keyForgotten")); };
 $("#btnForgetKey").onclick = () => { SET.gkey = ""; setChanged(); toast(t("keyForgotten")); };
 function showSec(sec) {
@@ -1733,7 +2146,8 @@ $("#btnHelp").onclick = () => show("mdHelp");
 $$("#uiSw button").forEach(b => b.onclick = () => { SET.ui = b.dataset.ui; saveSet(); applyUi(); });
 function applyUi() {
   setUi(SET.ui); document.documentElement.lang = SET.ui; applyI18n(document);
-  syncLangs(); syncSettings(); renderTpl(); renderRows(); renderCoverPanel(); renderCands(); updPlay();
+  syncLangs(); syncSettings(); renderTpl(); renderRows(); renderCoverPanel(); renderCands(); updPlay(); renderFramePanel();
+  if (S.video) { renderTrim(); renderSceneUi(); }
   $("#helpText").textContent = t("helpText");
   lastKey = "\u0000"; lastCv = "";
 }
@@ -1741,10 +2155,11 @@ function applyUi() {
 /* ---------- main loop ---------- */
 function tick() {
   if (S.video && S.view === "editor") {
-    if (SET.view === "safe") paintView();
+    if (sceneActive()) paintScene(); else if (SET.view === "safe") paintView();
     const D = S.video.dur;
     let tm = ct();
-    if (!vid.paused && tm >= D - 0.02) { vid.pause(); seek(D); tm = D; }
+    const end = S.trim ? S.trim.b : D;
+    if (!vid.paused && tm >= end - 0.02) { vid.pause(); seek(end); tm = end; }
     else if (tm < -0.3 && !vid.seeking && vid.readyState > 0) { seek(0); tm = 0; }
     let cue = null;
     for (const c of S.cues) { if (tm >= c.s && tm < c.e) { cue = c; break; } }
@@ -1777,3 +2192,5 @@ function tick() {
 /* ---------- start ---------- */
 syncLangs(); applyUi(); showView("home");
 requestAnimationFrame(tick);
+// first visit: the setup guide opens by itself (people who already entered a key do not need it)
+if (!SET.setupDone && !SET.groqKey && !SET.gkey) openSetup();

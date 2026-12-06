@@ -7,22 +7,22 @@ const D = {
   openVideo: ["Otvori video", "Open video"],
   exportVideo: ["Izvezi video", "Export video"],
   homeTitle: ["Otvori video", "Open a video"],
-  homeSub: ["Klikni ovdje ili prevuci video u ovaj okvir. Kratki videi se obrade sami. Videi duži od 8 minuta otvaraju pronalazač klipova.", "Click here or drop a video in this box. Short videos start by themselves. Videos over 8 minutes open the clip finder."],
+  homeSub: ["Klikni ovdje ili prevuci video u ovaj okvir. Poslije biraš šta želiš: urediti cijeli snimak, izrezati dio ili pronaći klipove.", "Click here or drop a video in this box. Then you choose: edit the whole recording, cut a part, or find clips."],
   speechLang: ["Jezik govora", "Speech language"],
   transTo: ["Prevedi na", "Translate to"],
   auto: ["Prepoznaj automatski", "Detect automatically"],
-  trust: ["Video ostaje na tvom računaru. Za prepoznavanje govora se šalje samo zvuk, na Cloudflare server ili na Groq ako uneseš svoj ključ (u Postavkama možeš izabrati da zvuk ostane na računaru), a za prevod i ispravak samo tekst titlova. Koristi samo snimke na koje imaš pravo. Prepoznavanje govora i prevod mogu griješiti, uvijek provjeri tekst prije objave.", "Your video stays on your computer. For speech recognition only the sound is sent, to a Cloudflare server or to Groq if you enter your own key (in Settings you can choose to keep the sound on the computer), and for translation and correction only the caption text. Use only videos you have the right to use. Speech recognition and translation can make mistakes, always check the text before publishing."],
+  trust: ["Video ostaje na tvom računaru. Za prepoznavanje govora se šalje samo zvuk, na Cloudflare server ili na Groq ako uneseš svoj ključ (u Postavkama možeš izabrati da zvuk ostane na računaru). Za prevod se šalje samo tekst titlova, bez ključa javnim prevodiocima (Google i MyMemory), a ako to ne želiš isključi prevod ili izaberi prevod u Chromeu. Koristi samo snimke na koje imaš pravo. Prepoznavanje govora i prevod mogu griješiti, uvijek provjeri tekst prije objave.", "Your video stays on your computer. For speech recognition only the sound is sent, to a Cloudflare server or to Groq if you enter your own key (in Settings you can keep the sound on the computer). For translation only the caption text is sent, without a key to public translators (Google and MyMemory); if you do not want that, turn translation off or choose the Chrome translator. Use only videos you have the right to use. Speech recognition and translation can make mistakes, always check the text before publishing."],
   homeInfo: ["Jezik: {0}. Prevod na: {1}. Kvalitet: {2}. Prevod: {3}. Promjene su u Postavkama.", "Language: {0}. Translate to: {1}. Quality: {2}. Translation: {3}. Change these in Settings."],
   // clip finder
   noPreview: ["Preglednik ne može reproducirati ovaj fajl. Izaberi klipove po vremenu.", "This file cannot be played in the browser. Choose clips by time."],
   find1: ["1. Pronađi najbolje trenutke", "1. Find the best moments"],
-  find1d: ["Skenira samo zvuk, ne govor, pa se ništa ne prepoznaje dok ne otvoriš klip.", "Scans only the sound, not the speech, so nothing is transcribed yet."],
+  find1d: ["Preporučeno: po pauzama i granicama rečenica. Ne treba ključ. Brza opcija samo po pauzama ne prepoznaje govor.", "Recommended: by pauses and sentence borders. No key needed. The quick option by pauses alone does not recognise speech."],
   howMany: ["Koliko klipova", "How many clips"],
   clipLen: ["Dužina klipa", "Clip length"],
   lenShort: ["Kratko (30 do 75 s)", "Short (30 to 75 s)"],
   lenStd: ["Standardno (45 s do 2,5 min)", "Standard (45 s to 2.5 min)"],
   lenLong: ["Dugo (1 do 3 min)", "Long (1 to 3 min)"],
-  findClips: ["Pronađi klipove", "Find clips"],
+  findClips: ["Brzo, samo po pauzama", "Quick, by pauses only"],
   rangeTitle: ["Ili sam izaberi dio", "Or choose a range yourself"],
   rangeDesc: ["Premotaj pregled iznad, uzmi vremena dugmadima, pa otvori dio.", "Scrub the preview above, take the times with the buttons, then open the range."],
   start: ["Početak", "Start"],
@@ -102,6 +102,7 @@ const D = {
   animation: ["Animacija", "Animation"],
   animationD: ["Kako se svaki titl pojavljuje. Pregled je okviran. Probni klip pokazuje pravu stvar.", "How each caption appears. The preview is approximate. Use Test clip to see the real thing."],
   anNone: ["Bez animacije", "None"],
+  anHint: ["Animaciju vidiš kad pustiš video ili staneš malo poslije početka teksta (na samom početku tekst tek ulazi).", "You see the animation when you play the video or stop a little after the text starts (at the very start the text is still entering)."],
   anFade: ["Postepeno pojavljivanje", "Fade in"],
   anPop: ["Iskakanje", "Pop in"],
   anBounce: ["Poskakivanje", "Bounce in"],
@@ -283,14 +284,13 @@ const D = {
   findAgainQ: ["Ponovo tražiti klipove? Trenutni spisak se zamjenjuje.", "Find clips again? The current list is replaced."],
   scanning: ["Skeniram zvuk", "Scanning the audio"],
   foundN: ["Pronađeno prijedloga: {0}.", "Found {0} suggestions."],
-  smartFind: ["Pametno klipovanje", "Smart clipping"],
-  smartFindD: ["Prepozna govor samo u najboljim kandidatima, pomakne granice na početak i kraj rečenice, a uz Gemini ključ klipove i ocijeni i imenuje. Troši dio dnevne količine prepoznavanja.", "Recognizes speech only in the best candidates, moves the borders to the start and end of a sentence, and with a Gemini key also rates and names the clips. Uses part of the daily recognition allowance."],
+  smartFind: ["Po pauzama i rečenicama (preporučeno)", "By pauses and sentences (recommended)"],
+  smartFindD: ["Prepozna govor samo u najboljim kandidatima i pomakne granice na početak i kraj rečenice. Ne treba ključ. Uz Gemini ključ klipove još ocijeni i imenuje po temama. Troši dio dnevne količine prepoznavanja.", "Recognises speech only in the best candidates and moves the borders to the start and end of a sentence. No key needed. With a Gemini key the clips are also rated and named by topic. Uses part of the daily recognition allowance."],
   // v16: step bar, engine card, editor
   step1: ["Otvori", "Open"],
-  step2: ["Prepoznaj", "Recognise"],
-  step3: ["Prevedi", "Translate"],
-  step4: ["Uredi", "Edit"],
-  step5: ["Izvezi", "Export"],
+  step2: ["Okvir", "Frame"],
+  step3: ["Titlovi", "Captions"],
+  step4: ["Izvezi", "Export"],
   engTitleAuto: ["Prepoznavanje govora: automatski", "Speech recognition: automatic"],
   engTitleManual: ["Prepoznavanje govora: ručni izbor, {0}", "Speech recognition: manual choice, {0}"],
   engSub: ["Aplikacija sama bira najbrži dostupan način, a ako jedan zakaže, prelazi na sljedeći. Izbor se mijenja u Postavkama.", "The app picks the fastest way that works and moves on to the next if one fails. Change this in Settings."],
@@ -305,7 +305,7 @@ const D = {
   quickTitle: ["Stilovi jednim klikom", "Styles in one click"],
   quickNote: ["Fino podešavanje je u kartici Stil.", "Fine tuning is in the Style tab."],
   tlWave: ["Zvuk", "Sound"],
-  tlHint: ["Klikni blok da otvoriš titl. Povuci blok da ga pomjeriš, a rub da promijeniš trajanje.", "Click a block to open the caption. Drag a block to move it, and its edge to change the length."],
+  tlHint: ["Klikni blok da otvoriš titl. Povuci blok da ga pomjeriš, a rub da promijeniš trajanje. Bijele ručke na ivicama skraćuju video (tipke I i O postavljaju početak i kraj).", "Click a block to open the caption. Drag a block to move it, and its edge to change the length. The white handles at the edges trim the video (keys I and O set the start and the end)."],
   findPh: ["Pronađi tekst", "Find text"],
   replPh: ["Zamijeni s", "Replace with"],
   replAll: ["Zamijeni sve", "Replace all"],
@@ -356,14 +356,116 @@ const D = {
   renderClip: ["Snimam probni klip", "Recording a short test clip"],
   imgFail: ["Slika se ne može pročitati.", "The picture cannot be read."],
   // guide
+  setup: ["Priprema", "Setup"],
+  chooseTitle: ["Šta želiš napraviti?", "What do you want to do?"],
+  chWhole: ["Uredi cijeli snimak", "Edit the whole recording"],
+  chWholeD: ["Cijeli snimak ide u uređivač. Najbolje za snimke do nekoliko minuta.", "The whole recording goes to the editor. Best for recordings of a few minutes."],
+  chRange: ["Izreži dio", "Cut a part"],
+  chRangeD: ["Upiši početak i kraj dijela koji ti treba i otvori samo njega.", "Type the start and end of the part you need and open only that."],
+  chFind: ["Pronađi klipove", "Find clips"],
+  chFindD: ["Aplikacija predloži najbolje dijelove po pauzama i granicama rečenica. Neobavezno.", "The app suggests the best parts by pauses and sentence borders. Optional."],
+  chAuto: ["Odmah prepoznaj govor", "Recognise speech right away"],
+  chTr: ["Prevedi titlove", "Translate the captions"],
+  chOptsD: ["Ako isključiš prepoznavanje, odmah možeš namjestiti okvir i izvesti video bez titlova. Titlove možeš dodati kasnije. Ako isključiš prevod, titlovi ostaju na jeziku govora.", "If you turn recognition off, you can set the frame and export the video without captions right away. You can add captions later. If you turn translation off, the captions stay in the spoken language."],
+  chInfo: ["{0}, {1}, {2} x {3}", "{0}, {1}, {2} x {3}"],
+  chLongNote: ["Snimak je dug ({0}). Za cijeli snimak izvoz i prepoznavanje traju dugo, pa je bolje izrezati dio ili pronaći klipove.", "This recording is long ({0}). Recognition and export of the whole recording take long, so cutting a part or finding clips is better."],
+  wholeFromClips: ["Otvori cijeli snimak", "Open the whole recording"],
+  backChoose: ["Šta želiš napraviti", "What to do"],
+  tabFrame: ["Okvir", "Frame"],
+  frameDesc: ["Format, pozadina, položaj videa i tekst na slici. Sve se vidi odmah na pregledu, a izvoz izgleda isto.", "Format, background, place of the video and text on the picture. You see it at once in the preview, and the export looks the same."],
+  accFormat: ["Format", "Format"],
+  fmOriginal: ["Original", "Original"],
+  fmHintOriginal: ["Isti oblik kao snimak. Ništa se ne mijenja dok ne pomjeriš video ili ne dodaš tekst.", "The same shape as the recording. Nothing changes until you move the video or add text."],
+  fmHint916: ["Cijeli ekran telefona. Za Reels, TikTok i YouTube Shorts. Pogledaj zone koje platforme prekrivaju (Prikaži zone).", "A full phone screen. For Reels, TikTok and YouTube Shorts. See the areas the platforms cover (Show zones)."],
+  fmHint11: ["Kvadrat. Za objave u feedu.", "Square. For feed posts."],
+  fmHint45: ["Uspravan format za objave u feedu.", "Upright format for feed posts."],
+  fmHint169: ["Široki ekran. Za YouTube i prezentacije.", "Wide screen. For YouTube and presentations."],
+  accBg: ["Pozadina", "Background"],
+  bgColor: ["Boja", "Colour"],
+  bgImage: ["Slika", "Picture"],
+  bgVideo: ["Zamućeni video", "Blurred video"],
+  bgBlur: ["Zamućenost", "Blur"],
+  bgDim: ["Zatamnjenje", "Darkening"],
+  bgNone: ["Boja", "Colour"],
+  accBox: ["Video na slici", "Video on the picture"],
+  boxHint: ["Povuci video na pregledu da ga pomjeriš. Povuci ugao da ga uvećaš ili umanjiš, a stranicu da ga izrežeš. Točkić miša zumira sliku u okviru.", "Drag the video in the preview to move it. Drag a corner to make it larger or smaller, and a side to crop it. The mouse wheel zooms the picture in the box."],
+  bxFit: ["Uklopi", "Fit"],
+  bxFill: ["Popuni sliku", "Fill the picture"],
+  bxTop: ["Gore", "Top"],
+  bxMid: ["Sredina", "Middle"],
+  bxBot: ["Dolje", "Bottom"],
+  bxZoom: ["Zumiranje", "Zoom"],
+  bxPanX: ["Pomjeri sliku u okviru lijevo ili desno", "Move the picture in the box left or right"],
+  bxPanY: ["Pomjeri sliku u okviru gore ili dolje", "Move the picture in the box up or down"],
+  bxRound: ["Zaobljeni uglovi", "Rounded corners"],
+  accTexts: ["Tekst na slici", "Text on the picture"],
+  textsHint: ["Naslov ili bilo koji tekst preko slike. Povuci ga na pregledu da ga postaviš. Možeš dodati više tekstova.", "A title or any text over the picture. Drag it in the preview to place it. You can add several texts."],
+  txAdd: ["Dodaj tekst", "Add text"],
+  txText: ["Tekst", "Text"],
+  txDel: ["Obriši ovaj tekst", "Delete this text"],
+  txNew: ["Naslov", "Title"],
+  accTpl: ["Predlošci okvira", "Frame templates"],
+  sceneTplD: ["Spremi trenutni okvir (format, pozadina, tekst) i jednim klikom ga primijeni na sljedeći klip iz serijala.", "Save the current frame (format, background, text) and apply it to the next clip of the series with one click."],
+  scSave: ["Spremi okvir kao predložak", "Save the frame as a template"],
+  scKeep: ["Pamti okvir za sljedeći klip", "Remember the frame for the next clip"],
+  scName: ["Naziv predloška", "Template name"],
+  scSaved: ["Predložak je spremljen.", "The template is saved."],
+  scFull: ["Predložaka je previše, obriši neki (x).", "Too many templates, delete one (x)."],
+  scBig: ["Slika je prevelika za spremanje u predložak. Predložak je spremljen bez slike.", "The picture is too large for a template. The template was saved without the picture."],
+  bgFail: ["Slika se ne može otvoriti.", "The picture cannot be opened."],
+  tlTexts: ["Tekst", "Text"],
+  trimIn: ["Početak ovdje", "Start here"],
+  trimOut: ["Kraj ovdje", "End here"],
+  trimReset: ["Cijeli klip", "Whole clip"],
+  trimInfo: ["Izvozi se od {0} do {1} ({2})", "Exported from {0} to {1} ({2})"],
+  trimAll: ["Izvozi se cijeli klip ({0})", "The whole clip is exported ({0})"],
+  fixWarn: ["Popravi upozorenja", "Fix warnings"],
+  fixDone: ["Popravljeno: {0}. Ostalo: {1}. Ctrl+Z poništava.", "Fixed: {0}. Left: {1}. Ctrl+Z undoes it."],
+  fixNone: ["Nema šta da se popravi samo od sebe.", "Nothing can be fixed automatically."],
+  fixLeft: ["Ostalo je {0} titlova koje ne mogu popraviti bez izmjene teksta (nema slobodnog vremena oko njih). Skrati tekst ili ga podijeli u dva titla.", "{0} captions are left that cannot be fixed without changing the text (no free time around them). Shorten the text or split it in two captions."],
+  exCaps: ["Titlovi u izvozu", "Captions in the export"],
+  exCapsWith: ["Uz titlove", "With captions"],
+  exCapsWithout: ["Bez titlova (samo slika)", "Without captions (picture only)"],
+  exScene: ["Okvir: {0}, {1} x {2}. Trajanje {3}.", "Frame: {0}, {1} x {2}. Length {3}."],
+  noCapsNote: ["Još nema titlova, izvoz će biti bez njih.", "There are no captions yet, the export will have none."],
+  exportNameNo: ["_okvir", "_frame"],
+  noKeep: ["Ne pamti ključeve na ovom računaru", "Do not remember keys on this computer"],
+  noKeepD: ["Ključevi se tada čuvaju samo dok je kartica otvorena i unosiš ih ponovo sljedeći put.", "The keys are then kept only while the tab is open and you enter them again next time."],
+  setupTitle: ["Priprema (jednom, oko pet minuta)", "Setup (once, about five minutes)"],
+  setupIntro: ["Aplikacija radi i bez ičega, ali uz ove korake je brža i tačnija. Sve je besplatno. Ključeve unosiš samo ako želiš.", "The app works with nothing, but these steps make it faster and more accurate. All is free. Enter keys only if you want to."],
+  setupGroqT: ["Groq ključ (brže i tačnije prepoznavanje govora)", "Groq key (faster and more accurate speech recognition)"],
+  setupGroqD: ["Otvori stranicu, prijavi se, napravi ključ (Create API Key) i prekopiraj ga ovdje.", "Open the page, sign in, create a key (Create API Key) and copy it here."],
+  setupGemT: ["Gemini ključ (neobavezno)", "Gemini key (optional)"],
+  setupGemD: ["Služi za ocjenu klipova po temama i za ispravku prepoznatog teksta. Otvori stranicu, napravi ključ (Create API key) i prekopiraj ga ovdje.", "Used to rate clips by topic and to correct recognised text. Open the page, create a key (Create API key) and copy it here."],
+  setupLocalT: ["Bez ključeva", "Without keys"],
+  setupLocalD: ["Ako ne uneseš ništa, govor se prepoznaje na tvom računaru (sporije, ali privatno), a prevod ide preko besplatnih servisa.", "If you enter nothing, speech is recognised on your computer (slower but private), and translation goes through free services."],
+  setupPrivacy: ["Ključevi se čuvaju samo u ovom pregledniku i šalju samo servisu kojem pripadaju (Groq ili Google). Možeš ih obrisati u Postavkama.", "Keys are kept only in this browser and sent only to the service they belong to (Groq or Google). You can delete them in Settings."],
+  setupSkip: ["Preskoči", "Skip"],
+  gemTest: ["Provjeri ključ", "Check the key"],
+  gemOk: ["Gemini ključ radi.", "The Gemini key works."],
+  gemBad: ["Gemini ne prihvata ključ. Provjeri da je cijeli prekopiran.", "Gemini does not accept the key. Check that all of it was copied."],
+  gemNoNet: ["Ne mogu doći do Geminija. Provjeri mrežu.", "Cannot reach Gemini. Check the network."],
+  gemNoKey: ["Prvo upiši ključ.", "Enter a key first."],
+  badHost: ["Adresa mora počinjati sa https:// (za probu na računaru može i http://localhost). Druge adrese se ne prihvataju.", "The address must start with https:// (http://localhost is allowed for tests on this computer). Other addresses are not accepted."],
+  chVideo: ["video", "video"],
+  chAudio: ["samo zvuk", "audio only"],
   helpText: [
 `SUBTITLE STUDIO, UPUTSTVO
 
-1. Klikni "Otvori video" (ili prevuci video u okvir). Video ostaje na tvom računaru, a za prepoznavanje govora se šalje samo zvuk (Cloudflare server).
-2. Izaberi jezik govora (ili ostavi automatsko prepoznavanje) i jezik na koji prevodiš.
-3. Kratki video (do 8 minuta) se obradi sam. Duži video otvara pronalazač klipova: Pronađi klipove, pogledaj prijedloge, pa Uredi ovaj klip.
-4. Provjeri i popravi tekst u kartici Titlovi. U kartici Stil biraš izgled, a u kartici Zaklone sakrivaš tekst ili logo iz originala.
-5. Izvezi video. Video se pravi kadar po kadar, pa duži klip može potrajati nekoliko minuta. Ostavi tab otvoren.
+KORACI (traka na vrhu pokazuje gdje si)
+1. Otvori. Klikni "Otvori video" ili prevuci snimak u okvir. Snimak ostaje na tvom računaru. Zatim biraš: "Uredi cijeli snimak", "Izreži dio" ili "Pronađi klipove" (za duge snimke). Kvačice "Odmah prepoznaj govor" i "Prevedi titlove" možeš isključiti ako titlovi sada ne trebaju.
+2. Okvir. Biraš format (original, 9:16, 1:1, 4:5, 16:9), pozadinu (boja ili tvoja slika), a video mišem namještaš na slici: povuci ga da ga pomjeriš, uglovi mijenjaju veličinu, stranice kadriraju. Naslove dodaješ dugmetom, povlačiš ih gdje trebaju i biraš animaciju. Okvir možeš spremiti kao predložak, ili uključiti "Pamti okvir za sljedeći klip".
+3. Titlovi. Provjeri tekst, vrijeme i upozorenja o brzini čitanja. "Popravi upozorenja" mijenja samo vremena (preklapanja, prekratke i prebrze titlove), nikad tekst. Sve se može poništiti (Ctrl+Z).
+4. Izvezi. Biraš uz titlove, bez titlova (samo slika) ili samo SRT datoteku. MP4 se pravi u pregledniku, kadar po kadar, pa duži klip može potrajati. Ostavi tab otvoren.
+
+SKRAĆIVANJE
+Na vremenskoj liniji povuci lijevu i desnu ručku, ili stani na mjesto i pritisni I (početak) i O (kraj). "Cijeli klip" vraća sve. Izvoz i SRT sadrže samo označeni dio.
+
+DUGI SNIMCI
+"Pronađi klipove" nudi dva načina. Po pauzama i rečenicama (preporučeno) ne traži nikakav ključ. Ako ipak uneseš Gemini ključ, klipovi se ocijene i dobiju naslov.
+
+PRIPREMA (dugme u zaglavlju)
+Vodi te kroz besplatne ključeve: Groq (brže prepoznavanje) i Gemini (ispravak teksta i naslovi klipova). Oba su neobavezna. Dugme "Provjeri ključ" odmah kaže da li ključ radi. U Postavkama možeš uključiti da se ključevi ne pamte na ovom računaru, nego samo dok je kartica otvorena.
 
 PRVO POKRETANJE
 Ako server za prepoznavanje ne radi, preglednik jednom preuzme model za govor (40 do 250 MB) i pamti ga.
@@ -372,15 +474,24 @@ AKO PREVOD NE RADI
 Aplikacija sama pokuša više prevodilaca. Ako nijedan ne uspije, titlovi ostaju na originalnom jeziku. Tada koristi "Poboljšaj prevod uz Claude (kopiraj i zalijepi)" ili upiši tekst ručno.
 
 OGRANIČENJA
-Preglednik čita samo MP4 (H.264) i WebM. Pri izvozu u MP4 treba noviji Chrome ili Edge. Koristi samo snimke na koje imaš pravo.
+Preglednik čita samo MP4 (H.264) i WebM. Pri izvozu u MP4 treba noviji Chrome ili Edge. Prepoznavanje i prevod mogu griješiti, uvijek provjeri tekst prije objave. Koristi samo snimke na koje imaš pravo.
 Greška: pošalji poruku iz crvenog okvira.`,
 `SUBTITLE STUDIO, GUIDE
 
-1. Click "Open video" (or drop a video in the box). The video stays on your computer, and only the sound is sent for speech recognition (Cloudflare server).
-2. Pick the speech language (or leave automatic detection) and the language you translate to.
-3. A short video (up to 8 minutes) is processed by itself. A longer video opens the clip finder: Find clips, look at the suggestions, then Edit this clip.
-4. Check and fix the text in the Captions tab. Choose the look in the Style tab, and hide text or logos from the original in the Cover-ups tab.
-5. Export the video. It is made frame by frame, so a longer clip can take a few minutes. Keep the tab open.
+STEPS (the bar at the top shows where you are)
+1. Open. Click "Open video" or drop a recording in the box. It stays on your computer. Then choose "Edit the whole recording", "Cut a part" or "Find clips" (for long recordings). The boxes "Recognise speech right away" and "Translate the captions" can be switched off if you do not need captions yet.
+2. Frame. Choose the format (original, 9:16, 1:1, 4:5, 16:9) and the background (a colour or your own picture), and place the video with the mouse: drag it to move it, corners resize it, sides crop it. Add titles with the button, drag them where they belong and pick an animation. Save the frame as a template, or switch on "Remember the frame for the next clip".
+3. Captions. Check the text, the timing and the reading speed warnings. "Fix warnings" changes timing only (overlaps, captions that are too short or too fast), never the text. Everything can be undone (Ctrl+Z).
+4. Export. Choose with captions, without captions (picture only) or just an SRT file. The MP4 is made in the browser, frame by frame, so a longer clip can take a while. Keep the tab open.
+
+TRIMMING
+On the timeline drag the left and right handles, or stop at a spot and press I (start) and O (end). "Whole clip" resets it. The export and the SRT hold only the marked part.
+
+LONG RECORDINGS
+"Find clips" offers two ways. By pauses and sentences (recommended) needs no key. If you do add a Gemini key, the clips are rated and get a title.
+
+SETUP (button in the header)
+It walks you through the free keys: Groq (faster recognition) and Gemini (text correction and clip titles). Both are optional. The "Check the key" button says at once whether a key works. In Settings you can choose not to remember keys on this computer, only while the tab is open.
 
 FIRST RUN
 If the recognition server does not work, the browser downloads the speech model once (40 to 250 MB) and keeps it.
@@ -389,7 +500,7 @@ IF TRANSLATION FAILS
 The app tries several translators by itself. If none works, the captions stay in the original language. Then use "Improve the translation with Claude (copy and paste)" or type the text by hand.
 
 LIMITS
-The browser reads only MP4 (H.264) and WebM. Exporting MP4 needs a recent Chrome or Edge. Use only videos you have the right to use.
+The browser reads only MP4 (H.264) and WebM. Exporting MP4 needs a recent Chrome or Edge. Recognition and translation can be wrong, always check the text before publishing. Use only videos you have the right to use.
 Error: send the message from the red box.`],
 };
 

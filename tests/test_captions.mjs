@@ -69,3 +69,45 @@ assert.equal(peaks(x, sr, 10, 4, 5).every(v => v === 0), true);       // outside
 const win = peaks(x, sr, 2, 2, 4);                                      // window starting at 2 s
 assert.ok(win[0] > 0 && win[2] === 0);
 console.log("CAPTIONS ALL PASSED");
+
+// ---- auto fix
+import { autoFix, cutRange } from "../public/js/captions.js";
+{
+  const before = [
+    { s: 0, e: 3, tr: "one two three" },                                  // overlaps the next
+    { s: 2, e: 4, tr: "second caption text" },                           // fine after the cut
+    { s: 4.1, e: 4.4, tr: "Too short" },                                 // short, free time after it
+    { s: 9, e: 9.5, tr: "This sentence is much too long to read in half a second" }, // fast, free time before and after
+    { s: 20, e: 21, tr: "" },                                            // empty stays
+  ];
+  const copy = JSON.stringify(before);
+  const r = autoFix(before, 30);
+  assert.equal(JSON.stringify(before), copy, "the input is not changed");
+  assert.equal(r.segs.length, 5);
+  for (let i = 0; i + 1 < r.segs.length; i++) assert.ok(r.segs[i].e <= r.segs[i + 1].s + 1e-6, "no overlaps left");
+  assert.ok(r.segs[0].e <= 2.0001, "the earlier caption was cut where the next begins");
+  assert.ok(r.segs[2].e - r.segs[2].s >= 0.7 - 1e-6, "short caption stretched");
+  assert.ok(r.segs[3].e - r.segs[3].s >= r.segs[3].tr.length / 20 - 1e-6, "fast caption stretched");
+  assert.ok(r.segs[3].s >= r.segs[2].e, "stretching before does not run into the previous caption");
+  assert.equal(r.left, 0); assert.ok(r.total >= 3);
+  assert.deepEqual(r.segs.map(g => g.tr), ["one two three", "second caption text", "Too short", "This sentence is much too long to read in half a second", ""], "words are never changed");
+  assert.ok(warnings(r.segs).every(w => w.every(x => x === "empty")), "no warnings other than the empty one");
+  // not fixable: no free time at all
+  const jam = autoFix([{ s: 0, e: 0.2, tr: "A very long line of text that cannot fit" }, { s: 0.2, e: 0.4, tr: "Another long line of text, also too fast" }], 0.4);
+  assert.equal(jam.left, 2); assert.equal(jam.segs[0].tr, "A very long line of text that cannot fit");
+  // idempotent
+  const again = autoFix(r.segs, 30); assert.equal(again.total, 0);
+  // the end of the clip is a limit
+  const lim = autoFix([{ s: 9.8, e: 9.9, tr: "short at the very end" }], 10);
+  assert.ok(lim.segs[0].e <= 10 + 1e-9);
+  // start never moves later than before (except an overlap against a tiny caption)
+  assert.ok(r.segs.every((g, i) => g.s <= [...before].sort((a, b) => a.s - b.s)[i].s + 1e-9 || i === 1));
+  assert.deepEqual(autoFix([], 10).segs, []);
+}
+// ---- cut to a range
+{
+  const c = cutRange([{ s: 1, e: 3, t: "a" }, { s: 4, e: 6, t: "b" }, { s: 8, e: 9, t: "c" }, { s: 0, e: 0.5, t: "d" }], 2, 5);
+  assert.deepEqual(c.map(x => [x.t, x.s, x.e]), [["a", 0, 1], ["b", 2, 3]]);
+  assert.deepEqual(cutRange([{ s: 5, e: 5.02, t: "x" }], 0, 10), [], "slivers are dropped");
+}
+console.log("CAPTIONS auto fix passed");

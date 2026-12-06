@@ -1,5 +1,9 @@
-// Draws one video frame with covers and captions on a canvas. Used for the export, the "exact frame" check
-// and the test clip, so all three look the same. Layout rules follow the ASS file of the desktop version.
+// Draws one video frame on a canvas: background, video box, text layers (scene.js), cover-ups and captions.
+// Used for the export, the "exact frame" check and the test clip, so all three look the same.
+// The identity scene (original format, full box, no texts) keeps the older path, so old exports stay identical.
+// Caption layout rules follow the ASS file of the desktop version.
+
+import { isIdentity, boxRect, cropRect, textVisible, wrapLines } from "./scene.js";
 
 export const PADX = 0.45, PADY = 0.2, RAD = 0.32;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -161,15 +165,126 @@ export function drawCovers(ctx, W, H, covers, t, video, imgs) {
   }
 }
 
-// state: {cues, style, covers, imgs, anchor}. t is the time inside the clip (0 at its start).
-export function drawFrame(ctx, W, H, video, t, state) {
-  ctx.save(); ctx.filter = "none"; ctx.globalAlpha = 1;
-  // clear first: without a picture (audio only) nothing else would wipe the previous frame's captions
-  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
-  ctx.drawImage(video, 0, 0, W, H);
+/* ---------- scene: background, video in a box, text layers (see scene.js) ---------- */
+const scratch = {};
+// small canvases that are reused between frames (an OffscreenCanvas where the browser has one)
+function mk(name, w, h) {
+  let c = scratch[name];
+  if (!c) c = scratch[name] = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(w, h) : Object.assign(document.createElement("canvas"), { width: w, height: h });
+  if (c.width !== w) c.width = w;
+  if (c.height !== h) c.height = h;
+  return c;
+}
+// draws `src` (sw x sh) so that it covers the rectangle dx,dy,dw,dh; the overflow is cropped evenly
+function coverDraw(ctx, src, sw, sh, dx, dy, dw, dh) {
+  const k = Math.max(dw / sw, dh / sh), cw = dw / k, ch = dh / k;
+  ctx.drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, dx, dy, dw, dh);
+}
+// The blurred video as background: the picture is shrunk and stretched back, in two steps. No ctx.filter, so it is cheap
+// (it runs for every exported frame) and looks the same in every browser.
+function blurredBackdrop(ctx, W, H, video, vw, vh, blur) {
+  const div = 6 + blur * 0.34;
+  const w1 = Math.max(8, Math.round(W / div)), h1 = Math.max(8, Math.round(H / div));
+  const a = mk("bgA", w1, h1), ax = a.getContext("2d"); ax.imageSmoothingQuality = "high";
+  coverDraw(ax, video, vw, vh, 0, 0, w1, h1);
+  const w2 = Math.max(w1 + 1, Math.round(W / 4)), h2 = Math.max(h1 + 1, Math.round(H / 4));
+  const b = mk("bgB", w2, h2), bx = b.getContext("2d"); bx.imageSmoothingQuality = "high";
+  bx.drawImage(a, 0, 0, w1, h1, 0, 0, w2, h2);
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(b, 0, 0, w2, h2, 0, 0, W, H);
+}
+function drawBackground(ctx, W, H, bg, video, vw, vh, hasPic, imgs) {
+  ctx.fillStyle = bg.color || "#000000"; ctx.fillRect(0, 0, W, H);
+  let drew = false;
+  if (bg.type === "image") {
+    const im = imgs && imgs[bg.img];
+    if (im && im.naturalWidth) { coverDraw(ctx, im, im.naturalWidth, im.naturalHeight, 0, 0, W, H); drew = true; }
+  } else if (bg.type === "video" && hasPic) { blurredBackdrop(ctx, W, H, video, vw, vh, num(bg.blur, 60)); drew = true; }
+  if (drew && bg.dim > 0) { ctx.fillStyle = `rgba(0,0,0,${clamp(bg.dim, 0, 0.9)})`; ctx.fillRect(0, 0, W, H); }
+}
+
+// A caption anchor (cover-up that holds captions) is given in fractions of the video: move it into fractions of the canvas.
+export function mapAnchor(anchor, r, W, H) {
+  if (!anchor) return anchor;
+  return { x: (r.x + anchor.x * r.w) / W, y: (r.y + anchor.y * r.h) / H, w: anchor.w * r.w / W, h: anchor.h * r.h / H };
+}
+
+// One text layer (a title on the picture). Same look rules as the captions: outline, box, animation.
+export function drawTextLayer(ctx, W, H, l, t) {
+  if (!String(l.text || "").trim() || !textVisible(l, t)) return;
+  const fs = Math.max(8, Math.round(H * num(l.size, 5) / 100)), k = H / 1920;
+  const em = fs / cellRatio(ctx, l.font);
+  ctx.save();
+  ctx.font = `700 ${em.toFixed(2)}px "${l.font}", "Segoe UI", sans-serif`;
+  ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
+  const m = ctx.measureText("Hg"), asc = m.fontBoundingBoxAscent !== undefined ? m.fontBoundingBoxAscent : em * 0.9;
+  const lines = wrapLines(l.text, s => ctx.measureText(s).width, W * 0.88);
+  const widths = lines.map(s => ctx.measureText(s).width), textH = lines.length * fs;
+  const bw = Math.min(Math.max(...widths) + 2 * PADX * fs, W * 0.98), bh = textH + 2 * PADY * fs;
+  const blockH = l.box ? bh : textH;
+  const cx = clamp(l.x * W, 0, W), cy = clamp(l.y * H, blockH / 2, H - blockH / 2);
+  const an = animState(l.anim, t - (l.from || 0), 1e9, H);
+  if (l.box) {
+    ctx.globalAlpha = clamp(an.a, 0, 1) * clamp(num(l.boxOpacity, 0.6), 0, 1);
+    ctx.fillStyle = l.boxColor || "#000000";
+    roundRect(ctx, cx - bw / 2, cy - bh / 2, bw, bh, RAD * fs); ctx.fill();
+  }
+  ctx.globalAlpha = an.a;
+  ctx.translate(cx, cy + an.dy); ctx.scale(an.sc, an.sc);
+  const top = -textH / 2, o = Math.max(0, num(l.outline)) * k;
+  lines.forEach((ln, i) => {
+    const base = top + i * fs + asc, x0 = -widths[i] / 2;
+    if (o > 0) { ctx.strokeStyle = l.outlineColor; ctx.lineWidth = Math.max(o, 0.6) * 2; ctx.lineJoin = "round"; ctx.miterLimit = 2; ctx.strokeText(ln, x0, base); }
+    ctx.fillStyle = l.color; ctx.fillText(ln, x0, base);
+  });
   ctx.restore();
-  drawCovers(ctx, W, H, state.covers, t, video, state.imgs);
+}
+
+function drawSceneFrame(ctx, W, H, video, t, state) {
+  const sc = state.scene, src = state.src || {};
+  const vw = video.videoWidth || src.w || W, vh = video.videoHeight || src.h || H;
+  const hasPic = state.hasVideo !== false && video.videoWidth > 0;
+  ctx.save(); ctx.filter = "none"; ctx.globalAlpha = 1;
+  drawBackground(ctx, W, H, sc.bg, video, vw, vh, hasPic, state.imgs);
+  const r = boxRect(sc, W, H), cr = cropRect(sc, W, H, src.w || vw, src.h || vh);
+  // the picture of the video, cropped, goes on its own canvas first: cover-ups (also the blurred ones) then work on what the box shows
+  const a = mk("boxA", r.w, r.h), ax = a.getContext("2d");
+  ax.fillStyle = "#000"; ax.fillRect(0, 0, r.w, r.h);
+  if (hasPic) {
+    const kx = vw / (src.w || vw), ky = vh / (src.h || vh);        // the file may be shown at another size than the one measured at loading
+    ax.drawImage(video, cr.sx * kx, cr.sy * ky, cr.sw * kx, cr.sh * ky, 0, 0, r.w, r.h);
+  }
+  let pic = a;
+  if ((state.covers || []).some(c => coverVisible(c, t))) {
+    const b = mk("boxB", r.w, r.h), bx = b.getContext("2d");
+    bx.drawImage(a, 0, 0);
+    drawCovers(bx, r.w, r.h, state.covers, t, a, state.imgs);
+    pic = b;
+  }
+  if (r.r > 0) { roundRect(ctx, r.x, r.y, r.w, r.h, r.r); ctx.clip(); }
+  ctx.drawImage(pic, r.x, r.y);
+  ctx.restore();
+  for (const l of sc.texts || []) drawTextLayer(ctx, W, H, l, t);
+  return r;
+}
+
+// state: {cues, style, covers, imgs, anchor, scene?, src?: {w, h}, showCaptions?}. t is the time inside the clip (0 at its start).
+// Without a scene (or with the identity scene) the picture is the video itself, exactly as before.
+export function drawFrame(ctx, W, H, video, t, state) {
+  let anchor = state.anchor;
+  if (state.scene && !isIdentity(state.scene)) {
+    const r = drawSceneFrame(ctx, W, H, video, t, state);
+    anchor = mapAnchor(anchor, r, W, H);
+  } else {
+    ctx.save(); ctx.filter = "none"; ctx.globalAlpha = 1;
+    // clear first: without a picture (audio only) nothing else would wipe the previous frame's captions
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(video, 0, 0, W, H);
+    ctx.restore();
+    drawCovers(ctx, W, H, state.covers, t, video, state.imgs);
+  }
+  if (state.showCaptions === false) return;
   // only one caption at a time, the same one the live preview shows
   const cue = (state.cues || []).find(c => t >= c.s && t < c.e);
-  if (cue) drawCaption(ctx, W, H, cue, t, state.style, state.anchor);
+  if (cue) drawCaption(ctx, W, H, cue, t, state.style, anchor);
 }
