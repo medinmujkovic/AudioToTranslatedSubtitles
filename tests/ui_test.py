@@ -103,6 +103,18 @@ def gem_route(route, request):
         out = "GEM: " + prompt.split("\n\n", 1)[1]
     route.fulfill(status=200, content_type="application/json", headers=CORS, body=json.dumps({"candidates": [{"content": {"parts": [{"text": out}]}}]}))
 
+def row(pg, i):
+    """the caption list shows one line per caption; the editor of a row opens by a click on its line"""
+    r = pg.locator("#rows .row").nth(i)
+    if "open" not in (r.get_attribute("class") or ""):
+        r.locator(".rsum").click()
+    return r
+
+
+def reveal_all(pg):
+    """the settings are in sections now; the older checks need all fields reachable"""
+    pg.evaluate("document.querySelectorAll('#mdSettings .setsec').forEach(x => { x.hidden = false; })")
+
 GROQ_WORDS = "Groq prepoznaje ovu rečenicu veoma dobro".split()
 def groq_route(route, request):
     h = {**CORS, "access-control-allow-headers": "*", "access-control-allow-methods": "GET, POST, OPTIONS"}
@@ -152,11 +164,11 @@ with sync_playwright() as p:
     check("language selects filled", pg.locator("#hLang option").count() >= 40 and pg.locator("#hTgt option").count() >= 40)
     check("export button hidden on home", not pg.is_visible("#btnExport"))
     check("no data-i left empty", pg.evaluate("[...document.querySelectorAll('[data-i]')].filter(e=>!e.textContent.trim() && !e.title).length") == 0)
-    pg.click("#btnSettings"); pg.click("#uiSw button[data-ui=en]")
+    pg.click("#btnSettings"); reveal_all(pg); pg.click("#uiSw button[data-ui=en]")
     check("switch to English", "Settings" in pg.inner_text("#mdSettings h2"), pg.inner_text("#mdSettings h2"))
     pg.click("[data-close=mdSettings]")
     check("home English", "Drop" in pg.inner_text("#drop") or "video" in pg.inner_text("#drop").lower(), pg.inner_text("#drop"))
-    pg.click("#btnSettings"); pg.click("#uiSw button[data-ui=bs]"); pg.click("[data-close=mdSettings]")
+    pg.click("#btnSettings"); reveal_all(pg); pg.click("#uiSw button[data-ui=bs]"); pg.click("[data-close=mdSettings]")
     # ---------------- 2. open short video, full automatic flow
     pg.set_input_files("#fileIn", ROOT + "/tests/test.webm")
     pg.wait_for_selector("#editor:not([hidden])", timeout=20000)
@@ -170,7 +182,8 @@ with sync_playwright() as p:
     check("timeline blocks", pg.locator("#tlBlocks .tlb.cap").count() == S["n"])
     check("export enabled", not pg.is_disabled("#btnExport") and pg.is_visible("#btnExport"))
     check("file name shown", "test.webm" in pg.inner_text("#fileName"))
-    check("translated field label", "en" in pg.inner_text("#rows .row .flab").lower() or "engleski" in pg.inner_text("#rows .row .flab").lower(), pg.inner_text("#rows .row .flab"))
+    row(pg, 0)
+    check("translated field label", "en" in pg.inner_text("#rows .row.open .flab").lower() or "engleski" in pg.inner_text("#rows .row.open .flab").lower(), pg.inner_text("#rows .row.open .flab"))
     # preview shows a cue when seeking into a caption
     s0 = S["t"][0][0]
     pg.evaluate(f"document.querySelector('#vid').currentTime = {s0 + 0.5}")
@@ -179,7 +192,7 @@ with sync_playwright() as p:
     check("preview centred in the zone in the lower part of the picture", pg.evaluate("(()=>{const w=document.querySelector('#subWrap'),st=document.querySelector('#stage')||document.querySelector('#layer');const H=document.querySelector('#layer').clientHeight,W=document.querySelector('#layer').clientWidth;return parseFloat(w.style.top)>H*0.5 && Math.abs(parseFloat(w.style.left)-W/2)<2 && w.style.transform.includes('-50%')})()"))
     pg.screenshot(path=OUT + "/shot_editor.png")
     # ---------------- 3. edit, undo, redo
-    ta = pg.locator("#rows .row").first.locator("[data-f=tr]")
+    ta = row(pg, 0).locator("[data-f=tr]")
     ta.fill("Hello everyone, my own text")
     time.sleep(0.7)
     check("edit applied to cues", any("my own text" in " ".join(c["lines"]) for c in pg.evaluate("__ss.cues")))
@@ -190,25 +203,25 @@ with sync_playwright() as p:
     check("redo reapplies", "my own text" in pg.evaluate("__ss.segs[0].tr"))
     # ---------------- 4. row menu: split, merge, add, delete
     n0 = pg.evaluate("__ss.segs.length")
-    pg.locator("#rows .row").first.locator("[data-a=more]").click()
+    row(pg, 0).locator("[data-a=more]").click()
     pg.evaluate(f"document.querySelector('#vid').currentTime = {S['t'][0][0] + 0.8}")
     time.sleep(0.4)
-    pg.locator("#rows .row").first.locator("[data-a=split]").click()
+    row(pg, 0).locator("[data-a=split]").click()
     check("split adds a caption", pg.evaluate("__ss.segs.length") == n0 + 1, pg.evaluate("__ss.segs.length"))
-    pg.locator("#rows .row").first.locator("[data-a=more]").click()
-    pg.locator("#rows .row").first.locator("[data-a=merge]").click()
+    row(pg, 0).locator("[data-a=more]").click()
+    row(pg, 0).locator("[data-a=merge]").click()
     check("merge removes it again", pg.evaluate("__ss.segs.length") == n0)
     pg.click("#btnAdd")
     check("add caption", pg.evaluate("__ss.segs.length") == n0 + 1)
-    pg.locator("#rows .row").nth(0).locator("[data-a=more]").click()
+    row(pg, 0).locator("[data-a=more]").click()
     idx_new = pg.evaluate("__ss.segs.findIndex(g=>!g.src && !g.tr)")
-    pg.locator("#rows .row").nth(idx_new).locator("[data-a=more]").click()
-    pg.locator("#rows .row").nth(idx_new).locator("[data-a=del]").click()
+    row(pg, idx_new).locator("[data-a=more]").click()
+    row(pg, idx_new).locator("[data-a=del]").click()
     check("delete caption", pg.evaluate("__ss.segs.length") == n0)
     # ---------------- 5. manual translate this line and Claude paste
-    pg.locator("#rows .row").nth(1).locator("[data-f=tr]").fill("")
-    pg.locator("#rows .row").nth(1).locator("[data-a=more]").click()
-    pg.locator("#rows .row").nth(1).locator("[data-a=tr]").click()
+    row(pg, 1).locator("[data-f=tr]").fill("")
+    row(pg, 1).locator("[data-a=more]").click()
+    row(pg, 1).locator("[data-a=tr]").click()
     pg.wait_for_function("__ss.segs[1].tr.length > 0", timeout=10000)
     check("translate this line works", True)
     pg.evaluate("document.querySelector('#p-lines details').open = true")
@@ -217,11 +230,11 @@ with sync_playwright() as p:
     check("paste numbered lines", pg.evaluate("[__ss.segs[0].tr, __ss.segs[1].tr]") == ["First pasted", "Second pasted"], pg.evaluate("[__ss.segs[0].tr, __ss.segs[1].tr]"))
     # overlapping caption times must not give two captions at once
     e0 = pg.evaluate("__ss.segs[0].e")
-    pg.locator("#rows .row").nth(1).locator("[data-f=s]").fill(str(round(e0 - 0.6, 2)))
+    row(pg, 1).locator("[data-f=s]").fill(str(round(e0 - 0.6, 2)))
     time.sleep(0.2)
     cues = pg.evaluate("__ss.cues")
     check("cues never overlap", all(cues[i]["e"] <= cues[i+1]["s"] + 1e-6 for i in range(len(cues)-1)), cues)
-    pg.locator("#rows .row").nth(1).locator("[data-f=s]").fill(str(S["t"][1][0]))
+    row(pg, 1).locator("[data-f=s]").fill(str(S["t"][1][0]))
     pg.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=f"http://127.0.0.1:{PORT}")
     pg.click("#btnCopy")
     clip = pg.evaluate("navigator.clipboard.readText()")
@@ -431,14 +444,14 @@ with sync_playwright() as p:
     pg.wait_for_selector("#editor:not([hidden])", timeout=20000); wait_idle(pg)
     check("429: retried and succeeded", len(STATE["asrcalls"]) == 2 and "Dobar dan" in pg.evaluate("window.__ss.segs.map(g=>g.src).join(' ')"), STATE["asrcalls"])
     # settings: check the server
-    pg.click("#btnSettings"); pg.evaluate("document.querySelector('#mdSettings details').open = true"); pg.click("#btnAsrTest")
+    pg.click("#btnSettings"); reveal_all(pg); pg.click("#btnAsrTest")
     pg.wait_for_function("document.body.innerText.includes('radi') || document.body.innerText.includes('works')", timeout=5000)
     check("settings: server check says ok", True)
     pg.context.close()
     STATE["asr"] = "ok"
     # ---------------- 19. several engines: Groq with the user's own key, Cloudflare, the computer; order, fallback, glossary, correction
     def set_ui(pg, **kw):
-        pg.click("#btnSettings"); pg.evaluate("document.querySelector('#mdSettings details').open = true")
+        pg.click("#btnSettings"); reveal_all(pg)
         for k, v in kw.items():
             if k == "asr": pg.select_option("#setAsr", v)
             else: pg.fill("#" + k, v)
@@ -500,7 +513,7 @@ with sync_playwright() as p:
     pg.context.close()
     # 19g. checking the Groq key
     reset_calls()
-    pg = new_page("#groq"); pg.click("#btnSettings"); pg.evaluate("document.querySelector('#mdSettings details').open = true")
+    pg = new_page("#groq"); pg.click("#btnSettings"); reveal_all(pg)
     pg.click("#btnGroqTest"); pg.wait_for_function("document.body.innerText.includes('Prvo upiši')", timeout=5000)
     pg.fill("#setGroqKey", "gsk_good"); pg.click("#btnGroqTest"); pg.wait_for_function("document.body.innerText.includes('Groq ključ radi')", timeout=5000)
     pg.fill("#setGroqKey", "gsk_bad"); pg.click("#btnGroqTest"); pg.wait_for_function("document.body.innerText.includes('ne prihvata')", timeout=5000)
@@ -527,7 +540,7 @@ with sync_playwright() as p:
     segs3 = pg.evaluate("window.__ss.segs")
     check("correction: a rewrite is refused", all("Potpuno druga" not in g["src"] and "orig" not in g for g in segs3), segs3)
     reset_calls()
-    set_ui(pg); pg.click("#btnSettings"); pg.evaluate("document.querySelector('#mdSettings details').open = true"); pg.uncheck("#setFixText"); pg.click("[data-close=mdSettings]")
+    set_ui(pg); pg.click("#btnSettings"); reveal_all(pg); pg.uncheck("#setFixText"); pg.click("[data-close=mdSettings]")
     STATE["gemfix"] = "ok"; pg.click("#btnListen"); wait_idle(pg)
     check("correction switched off: Gemini gets no correction request", not [g for g in STATE["gem"] if g["prompt"].startswith("You correct the output")], len(STATE["gem"]))
     check("correction: no page errors", not pg.errors, pg.errors)
@@ -539,7 +552,7 @@ with sync_playwright() as p:
     pg.wait_for_selector("#editor:not([hidden])", timeout=20000); wait_idle(pg)
     pg.evaluate("document.querySelector('#vid').currentTime = 1"); pg.wait_for_timeout(500)
     check("normal view: canvas not shown, video visible", pg.evaluate("getComputedStyle(document.querySelector('#pvc')).display") == "none" and pg.evaluate("getComputedStyle(document.querySelector('#vid')).opacity") == "1")
-    pg.click("#btnSettings"); pg.evaluate("document.querySelector('#mdSettings details').open = true"); pg.select_option("#setView", "safe"); pg.click("[data-close=mdSettings]")
+    pg.click("#btnSettings"); reveal_all(pg); pg.select_option("#setView", "safe"); pg.click("[data-close=mdSettings]")
     pg.evaluate("document.querySelector('#vid').currentTime = 2"); pg.wait_for_timeout(700)
     px = pg.evaluate("(() => { const c = document.querySelector('#pvc'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i+1] + d[i+2] > 60) n++; return [c.width, c.height, n / (d.length / 4)]; })()")
     check("safe view: canvas shown with the picture, video hidden", pg.evaluate("getComputedStyle(document.querySelector('#pvc')).display") == "block" and pg.evaluate("getComputedStyle(document.querySelector('#vid')).opacity") == "0" and px[0] > 0 and px[2] > 0.05, px)
@@ -566,7 +579,7 @@ with sync_playwright() as p:
     pg = run_clip("#groq#discover")
     check("discovery: the Worker of the same address is used", len(STATE["asrcalls"]) >= 1 and STATE["asrcalls"][0]["url"].endswith("/api/asr") and STATE["asrcalls"][0]["url"].startswith("http://127.0.0.1:"), STATE["asrcalls"][:1])
     check("discovery: captions from the answer", "Dobar dan" in pg.evaluate("window.__ss.segs.map(g=>g.src).join(' ')"))
-    pg.click("#btnSettings"); pg.evaluate("document.querySelector('#mdSettings details').open = true")
+    pg.click("#btnSettings"); reveal_all(pg)
     check("discovery: the found addresses are shown as hints, the fields stay empty", pg.get_attribute("#setAsrHost", "placeholder").endswith("/api/asr") and pg.get_attribute("#setHost", "placeholder").endswith("/api/hf") and pg.input_value("#setAsrHost") == "" and pg.input_value("#setHost") == "")
     check("discovery: no page errors", not pg.errors, pg.errors)
     pg.context.close()
@@ -580,7 +593,7 @@ with sync_playwright() as p:
     pg = new_page("#groq#discover")   # from the home screen, so that nothing is left over from earlier work
     pg.evaluate("localStorage.setItem('ss_set3', JSON.stringify({asr: 'auto', asrHost: 'https://asr-proxy.old.workers.dev', host: 'https://hf-proxy.old.workers.dev'}))")
     pg.reload(); pg.wait_for_selector("#home", state="attached")
-    pg.click("#btnSettings"); pg.evaluate("document.querySelector('#mdSettings details').open = true")
+    pg.click("#btnSettings"); reveal_all(pg)
     check("saved automatic addresses of earlier versions are cleared", pg.input_value("#setAsrHost") == "" and pg.input_value("#setHost") == "", (pg.input_value("#setAsrHost"), pg.input_value("#setHost")))
     pg.fill("#setAsrHost", "https://my.example/api/asr"); pg.click("[data-close=mdSettings]")
     STATE["asrcalls"].clear()
@@ -632,8 +645,8 @@ with sync_playwright() as p:
     check("smart + Gemini: the prompt carries the clip texts and the key goes in a header", "Rečenica" in rate_prompt and STATE["gem"][0]["key"] == "AIza_test", rate_prompt[:200])
     check("smart + Gemini: best score first", cands[0]["score"] == max(c["score"] for c in cands) and [c["rank"] for c in cands] == list(range(1, len(cands) + 1)) and cands[0]["score"] >= cands[-1]["score"], [(c["rank"], c.get("score")) for c in cands])
     titles = pg.locator("#cands .ctitle").all_inner_texts(); N = len(cands)
-    check("smart + Gemini: the best title with its score first", titles[0] == "Naslov %d (%d/10)" % (N, N), titles)
-    check("smart + Gemini: a title with markup is shown as plain text", titles[-1] == "iPrvi/i klip (1/10)" and pg.locator("#cands i").count() == 0, titles)
+    check("smart + Gemini: the best title with its score first", titles[0] == "Naslov %d" % N and pg.locator("#cands .cscore").first.inner_text() == "%d/10" % N, (titles, pg.locator("#cands .cscore").all_inner_texts()))
+    check("smart + Gemini: a title with markup is shown as plain text", titles[-1] == "iPrvi/i klip" and pg.locator("#cands i").count() == 0, titles)
     check("smart + Gemini: no page errors", not pg.errors, pg.errors)
     pg.context.close()
     # no speech anywhere
@@ -645,6 +658,111 @@ with sync_playwright() as p:
     pg.click("#btnSmart"); wait_idle(pg, 180000)
     check("smart: no speech anywhere, the list stays empty and the person is told", pg.locator("#cands .cand").count() == 0 and "nema govora" in pg.inner_text("#toast"), pg.inner_text("#toast"))
     check("smart: no page errors (no speech)", not pg.errors, pg.errors)
+    pg.context.close()
+    # ---------------- 23. version 16 layout: steps, compact captions with warnings, find and replace, timeline drag, quick styles, settings sections
+    STATE["asr"] = "ok"; STATE["asrcalls"].clear()
+    pg = new_page()
+    check("v16: engine card on the home screen with four pills", pg.locator("#homeEng .pills .pill").count() == 4 and "prepoznavanje govora" in pg.inner_text("#homeEng h3").lower(), pg.inner_text("#homeEng"))
+    check("v16: step 1 is current on the home screen", pg.get_attribute("#steps li[data-step='1']", "class") and "on" in pg.get_attribute("#steps li[data-step='1']", "class").split())
+    pg.set_input_files("#fileIn", ROOT + "/tests/test.webm")
+    pg.wait_for_selector("#editor:not([hidden])", timeout=20000); wait_idle(pg)
+    cls = lambda n: (pg.get_attribute("#steps li[data-step='%d']" % n, "class") or "").split()
+    check("v16: after the automatic work the edit step is current and the three before it are done", "on" in cls(4) and all("done" in cls(n) for n in (1, 2, 3)), [cls(n) for n in range(1, 6)])
+    n = pg.evaluate("__ss.segs.length")
+    check("v16: captions are one line each and none is open", pg.locator("#rows .row").count() == n and pg.locator("#rows .row.open").count() == 0 and not pg.is_visible("#rows .row .redit"))
+    check("v16: a line shows time and text", ":" in pg.inner_text("#rows .row .rtime") and len(pg.inner_text("#rows .row .rtxt")) > 2, pg.inner_text("#rows .row"))
+    pg.locator("#rows .row").nth(0).locator(".rsum").click()
+    check("v16: a click on the line opens its editor", pg.locator("#rows .row.open").count() == 1 and pg.is_visible("#rows .row.open .redit"))
+    pg.locator("#rows .row").nth(1).locator(".rsum").click()
+    check("v16: only one editor is open at a time", pg.locator("#rows .row.open").count() == 1 and "open" in (pg.locator("#rows .row").nth(1).get_attribute("class") or ""))
+    # reading speed warning
+    long_txt = "Ovo je veoma dugačka rečenica koja se pojavljuje prekratko da bi se mogla pročitati do kraja " * 2
+    row(pg, 0).locator("[data-f=tr]").fill(long_txt)
+    time.sleep(0.3)
+    check("v16: a caption that is too fast gets a warning chip", "u sekundi" in pg.inner_text("#rows .row >> nth=0 >> .rwarn"), pg.inner_text("#rows .row >> nth=0 >> .rwarn"))
+    wn = pg.evaluate("document.querySelectorAll('#rows .row .wchip').length")
+    check("v16: the warning filter shows its count", "(" in pg.inner_text("#fWarn") and int(re.search(r"\((\d+)\)", pg.inner_text("#fWarn")).group(1)) >= 1, pg.inner_text("#fWarn"))
+    pg.click("#fWarn"); time.sleep(0.2)
+    shown = pg.evaluate("[...document.querySelectorAll('#rows .row')].filter(r => !r.classList.contains('hid')).length")
+    check("v16: filter 'warnings' hides the captions without warnings", 1 <= shown < n or n == 1, (shown, n))
+    pg.click("#fAll"); time.sleep(0.2)
+    check("v16: filter 'all' shows every caption again", pg.evaluate("document.querySelectorAll('#rows .row.hid').length") == 0)
+    row(pg, 0).locator("[data-f=tr]").fill("EN: prvi red")
+    time.sleep(0.3)
+    # find and replace
+    pg.fill("#fFind", "EN: "); time.sleep(0.2)
+    hits = pg.evaluate("document.querySelectorAll('#rows .row.hit').length")
+    check("v16: find marks the lines that contain the text and counts them", hits >= 1 and "pogod" in pg.inner_text("#fCount"), (hits, pg.inner_text("#fCount")))
+    pg.fill("#fRepl", "ZZ: "); pg.click("#btnRepl"); time.sleep(0.3)
+    check("v16: replace all changes every caption", pg.evaluate("__ss.segs.filter(g => g.tr.includes('EN: ')).length") == 0 and pg.evaluate("__ss.segs.filter(g => g.tr.includes('ZZ: ')).length") >= 1, pg.evaluate("__ss.segs.map(g => g.tr)"))
+    pg.fill("#fFind", ""); pg.fill("#fRepl", "")
+    pg.click("#btnUndo"); time.sleep(0.3)
+    check("v16: undo brings the replaced text back", pg.evaluate("__ss.segs.filter(g => g.tr.includes('ZZ: ')).length") == 0, pg.evaluate("__ss.segs.map(g => g.tr)"))
+    # waveform
+    pg.wait_for_function("(() => { const c = document.querySelector('#wave'); if (!c || c.width < 100) return false; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++; return n > 200; })()", timeout=15000)
+    check("v16: the waveform is drawn in its own lane above the captions", pg.evaluate("document.querySelector('#wave').getBoundingClientRect().width") > 300)
+    # drag a caption block on the timeline
+    s_before = pg.evaluate("__ss.segs.map(g => [g.s, g.e])")
+    bb = pg.locator("#tlBlocks .tlb.cap").nth(0).bounding_box()
+    tlw = pg.locator("#tl").bounding_box()["width"]; dur = pg.evaluate("__ss.video.dur")
+    x0, y0 = bb["x"] + bb["width"] / 2, bb["y"] + bb["height"] / 2
+    pg.mouse.move(x0, y0); pg.mouse.down(); pg.mouse.move(x0 + 20, y0, steps=4); pg.mouse.move(x0 + 40, y0, steps=4); pg.mouse.up(); time.sleep(0.3)
+    s_after = pg.evaluate("__ss.segs.map(g => [g.s, g.e])")
+    moved = s_after[0][0] - s_before[0][0]
+    check("v16: dragging a block moves the caption and keeps its length", moved > 0.05 and abs((s_after[0][1] - s_after[0][0]) - (s_before[0][1] - s_before[0][0])) < 0.01, (s_before[0], s_after[0], moved))
+    bb = pg.locator("#tlBlocks .tlb.cap").nth(0).bounding_box()
+    xr, yr = bb["x"] + bb["width"] - 2, bb["y"] + bb["height"] / 2
+    e0 = pg.evaluate("__ss.segs[0].e")
+    pg.mouse.move(xr, yr); pg.mouse.down(); pg.mouse.move(xr + 15, yr, steps=4); pg.mouse.move(xr + 30, yr, steps=4); pg.mouse.up(); time.sleep(0.3)
+    check("v16: dragging the right edge changes the end only", pg.evaluate("__ss.segs[0].e") > e0 + 0.05 and abs(pg.evaluate("__ss.segs[0].s") - s_after[0][0]) < 0.01, (e0, pg.evaluate("__ss.segs[0]")))
+    # a click on a block opens the caption
+    bb2 = pg.locator("#tlBlocks .tlb.cap").nth(1).bounding_box()
+    pg.mouse.click(bb2["x"] + bb2["width"] / 2, bb2["y"] + bb2["height"] / 2); time.sleep(0.3)
+    check("v16: a click on a block opens that caption in the list", "open" in (pg.locator("#rows .row").nth(1).get_attribute("class") or ""))
+    # Alt+arrow nudge
+    g1 = pg.evaluate("__ss.segs[1].s")
+    pg.keyboard.press("Alt+ArrowRight"); time.sleep(0.2)
+    check("v16: Alt+arrow moves the open caption by 0.1 s", abs(pg.evaluate("__ss.segs[1].s") - g1 - 0.1) < 0.011, (g1, pg.evaluate("__ss.segs[1].s")))
+    check("v16: the page tells when it saved", "Sačuvano" in pg.inner_text("#savedAt"), pg.inner_text("#savedAt"))
+    # quick styles
+    check("v16: quick style buttons are listed beside the picture", pg.locator("#quickBtns .qbtn").count() >= 4, pg.locator("#quickBtns .qbtn").count())
+    st0 = pg.evaluate("JSON.stringify(__ss.style)"); changed_st = False
+    for i in range(1, pg.locator("#quickBtns .qbtn").count()):
+        pg.locator("#quickBtns .qbtn").nth(i).click(); time.sleep(0.1)
+        if pg.evaluate("JSON.stringify(__ss.style)") != st0: changed_st = True; break
+    check("v16: a quick style changes the caption style", changed_st)
+    # export step
+    pg.click("#btnExport"); time.sleep(0.2)
+    check("v16: step 5 is current while the export dialog is open", "on" in cls(5), [cls(n) for n in range(1, 6)])
+    pg.click("[data-close=mdExport]"); time.sleep(0.2)
+    check("v16: closing the export dialog returns to step 4", "on" in cls(4))
+    # settings sections
+    pg.click("#btnSettings")
+    vis = pg.evaluate("[...document.querySelectorAll('#mdSettings .setsec')].filter(x => !x.hidden).map(x => x.dataset.sec)")
+    check("v16: settings open on the speech recognition section only", vis == ["asr"], vis)
+    check("v16: the engine card with four pills is in the settings", pg.locator("#setEng .pills .pill").count() == 4)
+    pg.select_option("#setAsr", "auto"); time.sleep(0.2)
+    check("v16: automatic mode is named on the card", "automatski" in pg.inner_text("#setEng h3").lower() and "automatski" in pg.inner_text("#homeEng h3").lower(), pg.inner_text("#setEng h3"))
+    pg.select_option("#setAsr", "cloudflare"); time.sleep(0.2)
+    check("v16: a manual choice is named on the card", "ručni izbor" in pg.inner_text("#setEng h3").lower() and "Cloudflare" in pg.inner_text("#setEng h3"), pg.inner_text("#setEng h3"))
+    pg.click("#setNav button[data-sec=tr]")
+    check("v16: the translation section shows the Gemini key field", pg.is_visible("#setGKey") and not pg.is_visible("#setGroqKey"))
+    pg.click("#setNav button[data-sec=more]")
+    check("v16: the advanced section shows the language switch", pg.is_visible("#uiSw"))
+    pg.click("[data-close=mdSettings]")
+    pg.screenshot(path=OUT + "/shot_v16_editor.png")
+    check("v16: no page errors", not pg.errors, pg.errors)
+    pg.context.close()
+    # clip strip for a long video
+    pg = new_page("#groq")
+    pg.set_input_files("#fileIn", long_path)
+    pg.wait_for_selector("#clipsView:not([hidden])", timeout=30000)
+    pg.select_option("#cN", "5"); pg.select_option("#cLen", "30-75")
+    pg.click("#btnFind"); wait_idle(pg, 120000)
+    nc = pg.evaluate("__ss.cands.length")
+    check("v16: the strip shows one mark for every suggested clip", nc >= 1 and pg.locator("#cstrip i").count() == nc and pg.is_visible("#cstripWrap"), (nc, pg.locator("#cstrip i").count()))
+    pg.screenshot(path=OUT + "/shot_v16_clips.png")
+    check("v16: no page errors (clips)", not pg.errors, pg.errors)
     pg.context.close()
     STATE["asr"] = "ok"
     br.close()

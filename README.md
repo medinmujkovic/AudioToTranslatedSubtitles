@@ -47,6 +47,8 @@ public/            ono što stiže u preglednik
   css/styles.css
   js/              app.js (sučelje), core.js (titlovi, tekst), asr.js (izbor motora),
                    finder.js (pronalazak klipova po zvuku), clipper.js (pametno klipovanje),
+                   captions.js (upozorenja o brzini čitanja, traži i zamijeni, pomjeranje titla),
+                   wave.js (valni oblik zvuka na vremenskoj liniji),
                    render.js (izvoz), translate.js,
                    i18n.js (tekstovi), whisper-worker.js (model na računaru)
   js/vendor/       mp4-muxer (MIT licenca u istoj mapi)

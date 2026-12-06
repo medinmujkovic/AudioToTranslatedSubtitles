@@ -8,6 +8,13 @@
 4. Neobavezno: Gemini ispravlja tekst, a odbacuje prepravke koji se previše razlikuju od originala (`applyFixes`, prag 0,55).
 5. Prevod (`translate.js`), uređivanje, izvoz (`render.js`).
 
+## Uređivanje (verzija 16)
+
+* Lista titlova prikazuje jedan red po titlu (vrijeme, tekst, upozorenja). Klik otvara uređivač tog reda, a otvoren je samo jedan odjednom.
+* `captions.js` su čiste funkcije bez DOM-a: `warnings` (prazan titl, više od 20 znakova u sekundi, kraće od 0,7 s, preklapanje sa sljedećim), `countMatches` i `replaceAll` (doslovno traženje, bez regularnih izraza), `shift` i `moveEdge` (povlačenje bloka i ruba na vremenskoj liniji, Alt+strelice).
+* `wave.js` računa najjači uzorak po stupcu za valni oblik. Zvuk se dekodira jednom (`getAudio` dijeli isti poziv između prepoznavanja i valnog oblika), a za datoteke veće od 300 MB valni oblik se preskače.
+* Prag od 20 znakova u sekundi je izbor autora aplikacije, ne standard. Mijenja se u `captions.js` (`CPS_MAX`).
+
 ## Pametno klipovanje
 
 1. `finder.js` pronalazi kandidate samo po jačini zvuka (bez razumijevanja sadržaja), počevši i završavajući na pauzama.

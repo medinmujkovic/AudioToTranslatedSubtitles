@@ -4,6 +4,8 @@ import * as C from "./core.js";
 import { t, setUi, getUi, applyI18n } from "./i18n.js";
 import { dbFrames, findClips } from "./finder.js";
 import * as K from "./clipper.js";
+import * as Cap from "./captions.js";
+import { peaks } from "./wave.js";
 import * as A from "./asr.js";
 import { drawFrame, cellRatio, rgba, coverVisible, captionZone, makeMeasure, PADX, PADY, RAD } from "./render.js";
 import { googleTranslate, myMemoryTranslate, chain } from "./translate.js";
@@ -111,6 +113,7 @@ const hide = id => { $("#" + id).hidden = true; };
 $$("[data-close]").forEach(b => b.addEventListener("click", () => {
   hide(b.dataset.close);
   if (b.dataset.close === "mdClip") $("#clipVid").pause();
+  if (b.dataset.close === "mdExport") setStep(viewStep());
 }));
 document.addEventListener("click", e => { const b = e.target.closest("button"); if (b) b.blur(); });
 function busyShow(text, hint = "") { S.busy = true; $("#busyText").textContent = text; $("#busyBar").style.width = "0%"; $("#busyPct").textContent = ""; $("#busyHint").textContent = hint; show("mdBusy"); }
@@ -201,6 +204,13 @@ function call(msg, onProgress) {
 // Decodes the whole file once to 16 kHz mono (used by the clip finder, language detection and speech recognition)
 async function getAudio(upd) {
   if (S.audio16 && S.audioFor === S.url) return S.audio16;
+  // the waveform and the recognition can ask at the same moment: decode only once
+  if (S.audioP && S.audioPFor === S.url) return S.audioP;
+  const p = decodeAudio(upd);
+  S.audioP = p; S.audioPFor = S.url;
+  try { return await p; } finally { if (S.audioP === p) S.audioP = null; }
+}
+async function decodeAudio(upd) {
   if (upd) upd(t("readingAudio"), 0.02);
   const buf = await S.file.arrayBuffer();
   checkCancel();
@@ -364,6 +374,10 @@ async function listenLocal(audio, langPref, upd, p0, p1, size) {
 }
 
 /* ---------- views ---------- */
+function setStep(n) {
+  $$("#steps li").forEach(li => { const k = +li.dataset.step; li.classList.toggle("on", k === n); li.classList.toggle("done", k < n); });
+}
+const viewStep = () => S.view === "editor" ? (S.segs.length ? 4 : 2) : 1;
 function showView(v) {
   S.view = v;
   $("#home").hidden = v !== "home"; $("#clipsView").hidden = v !== "clips"; $("#editor").hidden = v !== "editor";
@@ -374,6 +388,7 @@ function showView(v) {
   if (v !== "clips") $("#pvid").pause();
   if (v !== "editor") vid.pause();
   if (v === "editor") requestAnimationFrame(fit);
+  setStep(viewStep());
 }
 
 /* ---------- opening a video ---------- */
@@ -472,16 +487,24 @@ function renderCands() {
   const list = S.cands.slice();
   if ($("#cSort").checked) list.sort((a, b) => a.s - b.s);
   $("#candEmpty").hidden = list.length > 0;
+  const strip = $("#cstrip"); strip.innerHTML = ""; $("#cstripWrap").hidden = !S.cands.length || !S.full;
+  if (S.full) S.cands.forEach(c => {
+    const m = document.createElement("i"); if (c.done) m.className = "done";
+    m.style.left = (c.s / S.full.full * 100) + "%"; m.style.width = Math.max((c.e - c.s) / S.full.full * 100, 0.4) + "%";
+    m.title = "#" + (c.rank || "") + "  " + fmtH(c.s) + " - " + fmtH(c.e);
+    m.onclick = () => { previewRange(c.s, c.e); const el = $("#cands").querySelector('[data-i="' + S.cands.indexOf(c) + '"]'); if (el) el.scrollIntoView({ block: "nearest", behavior: "smooth" }); };
+    strip.appendChild(m);
+  });
   list.forEach(c => {
     const i = S.cands.indexOf(c);
     const d = document.createElement("div"); d.className = "cand" + (c.done ? " done" : ""); d.dataset.i = i;
-    d.innerHTML = '<div class="ctop"><b>#' + (c.rank || "") + "</b><span>" + fmtH(c.s) + " - " + fmtH(c.e) + '</span><span class="mu small">' + Math.round(c.e - c.s) + ' s' + (c.snapped ? " " + t("smartSnapped") : "") + '</span><span class="sp"></span></div>' +
+    d.innerHTML = '<div class="ctop"><b>#' + (c.rank || "") + "</b><span>" + fmtH(c.s) + " - " + fmtH(c.e) + '</span><span class="mu small">' + Math.round(c.e - c.s) + ' s' + (c.snapped ? " " + t("smartSnapped") : "") + '</span><span class="sp"></span>' + (c.score != null ? '<span class="cscore">' + c.score + '/10</span>' : "") + '</div>' +
       (c.title ? '<div class="ctitle"></div>' : "") +
       (c.text ? '<div class="ctext"></div>' : "") +
       '<div class="cbtns"><button class="mini" data-a="pv"></button><button class="mini" data-a="peek"></button><button class="mini primary" data-a="edit"></button></div>';
     d.querySelector("[data-a=pv]").textContent = t("preview"); d.querySelector("[data-a=peek]").textContent = t("readStart"); d.querySelector("[data-a=edit]").textContent = t("editClip");
     if (c.text) d.querySelector(".ctext").textContent = c.text;
-    if (c.title) d.querySelector(".ctitle").textContent = c.title + (c.score != null ? " (" + c.score + "/10)" : "");
+    if (c.title) d.querySelector(".ctitle").textContent = c.title;
     box.appendChild(d);
   });
 }
@@ -633,9 +656,10 @@ function loadEditor(info, fromRefresh) {
       }
     }
   } catch (e) {}
-  HIST.stack = []; HIST.idx = -1;
+  HIST.stack = []; HIST.idx = -1; S.openSeg = null; S.onlyWarn = false;
   showTrNote("");
   switchTab("lines"); syncLook(); renderRows(); renderCoverPanel(); changed(); fit(); snap();
+  setStep(viewStep()); drawWave(); ensureWave();
   return restored;
 }
 
@@ -663,6 +687,7 @@ function saveNow() {
   store.set(projKey(), JSON.stringify({ segs: S.segs, style: S.style, covers: S.covers, srcLang: S.srcLang, tgt: S.tgtLang, imgs: S.imgData }));
   store.set("ss_style", JSON.stringify(S.style));
   S.carry = { name: S.video.name, covers: S.covers.filter(c => c.whole).map(c => ({ ...c })) };
+  $("#savedAt").textContent = t("savedAt", new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
 }
 window.addEventListener("beforeunload", saveNow);
 
@@ -693,6 +718,7 @@ function changed() {
   $("#btnExport").disabled = !S.segs.some(g => (g.tr || "").trim());
   lastKey = "\u0000"; noAnim = true;
   syncLock(); renderTimeline();
+  if ($("#rows").children.length === S.segs.length) refreshWarn();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { if (!S.video) return; snap(); saveNow(); }, 500);
 }
@@ -743,6 +769,11 @@ document.addEventListener("keydown", e => {
   else if (e.key === "Delete" && S.tab === "hide" && S.sel) deleteCover(S.sel);
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }
+  else if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    const tm = ct(), g = S.openSeg && S.segs.includes(S.openSeg) ? S.openSeg : S.segs.find(x => tm >= num(x.s) && tm < num(x.e));
+    if (!g) return;
+    e.preventDefault(); Cap.shift(g, e.key === "ArrowLeft" ? -0.1 : 0.1, S.video.dur); changed();
+  }
 });
 
 /* ---------- timeline ---------- */
@@ -753,9 +784,13 @@ function renderTimeline() {
   S.segs.forEach(g => {
     const s = num(g.s), e = num(g.e); if (e <= s) return;
     const d = document.createElement("div");
-    d.className = "tlb cap" + ((g.tr || "").trim() ? "" : " ghost");
+    d.className = "tlb cap" + ((g.tr || "").trim() ? "" : " ghost") + (g === S.openSeg ? " sel" : "");
+    d.dataset.i = S.segs.indexOf(g);
     d.style.left = (s / D * 100) + "%"; d.style.width = Math.max((e - s) / D * 100, 0.3) + "%";
-    d.title = g.tr || g.src || ""; box.appendChild(d);
+    d.title = g.tr || g.src || "";
+    const hl = document.createElement("i"); hl.className = "hl"; hl.dataset.h = "s";
+    const hr = document.createElement("i"); hr.className = "hr"; hr.dataset.h = "e";
+    d.append(hl, hr); box.appendChild(d);
   });
   S.covers.forEach(c => {
     const s = c.whole ? 0 : num(c.from), e = c.whole ? D : num(c.to); if (e <= s) return;
@@ -764,9 +799,33 @@ function renderTimeline() {
     d.title = t("tabCovers"); box.appendChild(d);
   });
 }
+function dragCaption(e, blk) {
+  const tl = $("#tl"), g = S.segs[+blk.dataset.i]; if (!g) return false;
+  const h = e.target.dataset && e.target.dataset.h, r0 = tl.getBoundingClientRect(), D = S.video.dur;
+  const x0 = e.clientX, s0 = num(g.s), e0 = num(g.e); let moved = false;
+  const at = ev => (ev.clientX - r0.left) / r0.width * D;
+  const move = ev => {
+    if (!moved && Math.abs(ev.clientX - x0) < 4) return;
+    moved = true;
+    if (h) { Cap.moveEdge(g, h, h === "s" ? s0 + (ev.clientX - x0) / r0.width * D : e0 + (ev.clientX - x0) / r0.width * D, D); seek(num(g[h])); }
+    else { g.s = s0; g.e = e0; Cap.shift(g, (ev.clientX - x0) / r0.width * D, D); seek(num(g.s)); }
+    changed();
+  };
+  const up = () => {
+    window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
+    if (!moved) { seek(clamp(at({ clientX: x0 }), 0, D)); switchTab("lines"); openRow(g, true); return; }
+    const before = S.segs.slice(); S.segs.sort((a, b) => num(a.s) - num(b.s));
+    if (S.segs.some((x, i) => x !== before[i])) renderRows();
+    changed(); snap();
+  };
+  window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+  return true;
+}
 $("#tl").addEventListener("pointerdown", e => {
   if (!S.video) return; e.preventDefault();
   const tl = $("#tl");
+  const blk = e.target.closest && e.target.closest(".tlb.cap");
+  if (blk && !S.busy && dragCaption(e, blk)) return;
   const go = ev => { const r = tl.getBoundingClientRect(); seek(clamp((ev.clientX - r.left) / r.width, 0, 1) * S.video.dur); };
   const cv = e.target.dataset && e.target.dataset.cov;
   if (cv) { S.sel = cv; renderCoverPanel(); lastCv = ""; }
@@ -774,6 +833,32 @@ $("#tl").addEventListener("pointerdown", e => {
   const up = () => { window.removeEventListener("pointermove", go); window.removeEventListener("pointerup", up); };
   window.addEventListener("pointermove", go); window.addEventListener("pointerup", up);
 });
+
+/* ---------- waveform on the timeline (drawn once the sound is decoded; never blocks anything) ---------- */
+const WAVE_MAX_BYTES = 300e6;
+let waveTimer = 0;
+function drawWave() {
+  const cv = $("#wave"); if (!cv) return;
+  const w = Math.max(1, Math.round(cv.clientWidth)), h = Math.max(1, Math.round(cv.clientHeight));
+  if (cv.width !== w) cv.width = w; if (cv.height !== h) cv.height = h;
+  const x = cv.getContext("2d"); x.clearRect(0, 0, w, h);
+  if (!S.video || !S.audio16 || S.audioFor !== S.url) return;
+  const pk = peaks(S.audio16, 16000, S.video.off, S.video.dur, w);
+  x.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--mu").trim() || "#8a8fa8"; x.globalAlpha = 0.55;
+  for (let i = 0; i < w; i++) { const v = Math.max(1, pk[i] * (h - 2)); x.fillRect(i, (h - v) / 2, 1, v); }
+  x.globalAlpha = 1;
+}
+function ensureWave() {
+  clearTimeout(waveTimer);
+  if (!S.video || !S.file) return;
+  if (S.audio16 && S.audioFor === S.url) { drawWave(); return; }
+  if (S.file.size > WAVE_MAX_BYTES) return;
+  // a little later, so that the recognition (which also needs the sound) starts the one decoding itself
+  waveTimer = setTimeout(async () => {
+    try { await getAudio(); drawWave(); } catch (e) { /* no waveform, the rest still works */ }
+  }, 1200);
+}
+new ResizeObserver(() => drawWave()).observe($("#tl"));
 
 /* ---------- live caption preview (HTML, mirrors the export) ---------- */
 function ring(px, color) {
@@ -961,7 +1046,9 @@ $("#newColor").oninput = e => { S.newColor = e.target.value; };
 
 /* ---------- captions tab ---------- */
 const ROW_HTML = () => `
-<div class="rtop"><span class="num"></span><button class="mini" data-a="play">${t("rowPlay")}</button>
+<div class="rsum"><span class="num"></span><span class="rtime"></span><span class="rtxt"></span><span class="rwarn"></span></div>
+<div class="redit">
+<div class="rtop"><button class="mini" data-a="play">${t("rowPlay")}</button>
 <span class="mu small">${t("rowStart")}</span><input class="tin" data-f="s" type="number" step="any" min="0"><span class="mu small">${t("rowEnd")}</span><input class="tin" data-f="e" type="number" step="any" min="0">
 <span class="sp"></span><button class="mini" data-a="more">${t("more")}</button></div>
 <div class="menu" hidden>
@@ -973,7 +1060,8 @@ const ROW_HTML = () => `
 <div class="flab">${t("shownIn", langName(S.tgtLang))}</div>
 <textarea data-f="tr" rows="2" placeholder="${t("tgtPh")}"></textarea>
 <div class="flab">${t("heard")}</div>
-<textarea data-f="src" class="bs" rows="1" placeholder="${t("srcPh")}"></textarea>`;
+<textarea data-f="src" class="bs" rows="1" placeholder="${t("srcPh")}"></textarea>
+</div>`;
 function renderRows() {
   const panel = $("#p-lines"), top = panel.scrollTop, box = $("#rows"); box.innerHTML = "";
   const frag = document.createDocumentFragment(), html = ROW_HTML();
@@ -983,11 +1071,58 @@ function renderRows() {
     r.querySelector("[data-f=s]").value = +num(g.s).toFixed(2); r.querySelector("[data-f=e]").value = +num(g.e).toFixed(2);
     r.querySelector("[data-f=raise]").value = num(g.raise);
     r.querySelector("[data-f=tr]").value = g.tr || ""; r.querySelector("[data-f=src]").value = g.src || "";
+    if (g === S.openSeg) r.classList.add("open");
     frag.appendChild(r);
   });
   box.appendChild(frag); panel.scrollTop = top; lastSeg = -2;
   $("#rowsEmpty").hidden = S.segs.length > 0;
   $("#btnRestoreSrc").hidden = !S.segs.some(g => g.orig !== undefined);
+  refreshWarn(); refreshFind();
+}
+/* the one line of every caption: time, text, warnings; also the filter counts */
+function refreshWarn() {
+  const W = Cap.warnings(S.segs), kids = $("#rows").children; let nw = 0;
+  S.segs.forEach((g, i) => {
+    const r = kids[i]; if (!r) return;
+    const w = W[i]; if (w.length) nw++;
+    r.querySelector(".rtime").textContent = fmt(num(g.s)) + " - " + fmt(num(g.e));
+    const tx = r.querySelector(".rtxt"), txt = ((g.tr || "").trim() || (g.src || "").trim());
+    tx.textContent = txt || t("noText"); tx.style.opacity = txt ? "" : ".5";
+    const box = r.querySelector(".rwarn"); box.innerHTML = "";
+    w.forEach(k => {
+      const c = document.createElement("span"); c.className = "wchip" + (k === "overlap" || k === "empty" ? " bad" : "");
+      c.textContent = k === "fast" ? t("wFast", Math.round(Cap.cps(g))) : k === "short" ? t("wShort") : k === "empty" ? t("wEmpty") : t("wOverlap");
+      box.appendChild(c);
+    });
+    r.classList.toggle("hid", !!S.onlyWarn && !w.length && g !== S.openSeg);
+    for (const f of ["s", "e"]) { const inp = r.querySelector("[data-f=" + f + "]"); if (inp && document.activeElement !== inp) inp.value = +num(g[f]).toFixed(2); }
+  });
+  $("#fAll").textContent = t("filterAll", S.segs.length); $("#fWarn").textContent = t("filterWarn", nw);
+  $("#fAll").classList.toggle("on", !S.onlyWarn); $("#fWarn").classList.toggle("on", !!S.onlyWarn);
+}
+function refreshFind() {
+  const q = $("#fFind").value, kids = $("#rows").children;
+  const n = q ? Cap.countMatches(S.segs, q, ["tr"]) : 0;
+  $("#fCount").textContent = q ? t("matches", n) : "";
+  const re = q ? new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") : null;
+  S.segs.forEach((g, i) => { if (kids[i]) kids[i].classList.toggle("hit", !!re && re.test(g.tr || "")); });
+}
+$("#fFind").addEventListener("input", refreshFind);
+$("#btnRepl").onclick = () => {
+  const q = $("#fFind").value; if (!q) return;
+  const n = Cap.replaceAll(S.segs, q, $("#fRepl").value, ["tr"]);
+  if (!n) { toast(t("replacedN", 0)); return; }
+  renderRows(); changed(); toast(t("replacedN", n));
+};
+$("#fAll").onclick = () => { S.onlyWarn = false; refreshWarn(); };
+$("#fWarn").onclick = () => { S.onlyWarn = true; refreshWarn(); };
+function openRow(g, scroll) {
+  S.openSeg = (S.openSeg === g && !scroll) ? null : g;
+  const kids = $("#rows").children;
+  S.segs.forEach((x, i) => { if (kids[i]) kids[i].classList.toggle("open", x === S.openSeg); });
+  refreshWarn();
+  const i = S.segs.indexOf(S.openSeg);
+  if (scroll && kids[i]) kids[i].scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 $("#rows").addEventListener("input", e => {
   const row = e.target.closest(".row"), f = e.target.dataset.f; if (!row || !f) return;
@@ -1000,11 +1135,13 @@ function splitText(txt, ratio) {
   return [w.slice(0, k).join(" "), w.slice(k).join(" ")];
 }
 $("#rows").addEventListener("click", async e => {
+  const sm = e.target.closest(".rsum");
+  if (sm) { const g0 = S.segs[+sm.closest(".row").dataset.i]; if (g0) { openRow(g0, false); if (S.openSeg === g0) seek(num(g0.s)); } return; }
   const b = e.target.closest("button[data-a]"); if (!b) return;
   const row = b.closest(".row"), i = +row.dataset.i, g = S.segs[i], tm = ct(), a = b.dataset.a;
   if (a === "more") { const m = row.querySelector(".menu"); m.hidden = !m.hidden; }
   else if (a === "play") { seek(g.s); vid.play().catch(() => {}); }
-  else if (a === "del") { S.segs.splice(i, 1); renderRows(); changed(); }
+  else if (a === "del") { if (S.openSeg === g) S.openSeg = null; S.segs.splice(i, 1); renderRows(); changed(); }
   else if (a === "setstart") { g.s = +tm.toFixed(2); renderRows(); changed(); }
   else if (a === "setend") { g.e = +tm.toFixed(2); renderRows(); changed(); }
   else if (a === "merge") {
@@ -1075,6 +1212,18 @@ function renderTpl() {
   };
   Object.entries(PRESETS).forEach(([n, s]) => add(n, tplLabel(n), s, false));
   Object.entries(getTpls()).forEach(([n, s]) => add(n, n, s, true));
+  const qb = $("#quickBtns"); qb.innerHTML = "";
+  Object.entries(PRESETS).forEach(([n, st]) => {
+    const b = document.createElement("button"); b.className = "qbtn";
+    const lab = document.createElement("span"); lab.textContent = tplLabel(n);
+    const aa = document.createElement("span"); aa.className = "aa"; aa.textContent = "Aa";
+    aa.style.color = st.textColor || "#fff";
+    aa.style.background = st.box ? rgba(st.boxColor || "#000", st.boxOpacity == null ? 0.6 : st.boxOpacity) : "#2b2e3d";
+    if (num(st.outline) > 0) aa.style.textShadow = ring(1, st.outlineColor || "#000").join(",");
+    b.append(lab, aa);
+    b.onclick = () => { Object.assign(S.style, st); syncLook(); changed(); snap(); };
+    qb.appendChild(b);
+  });
 }
 $("#btnSaveTpl").onclick = () => {
   const name = (prompt(t("tplNameQ")) || "").trim(); if (!name) return;
@@ -1205,6 +1354,7 @@ async function runPipeline(steps) {
   const notes = [];
   try {
     await runJob(t("working"), async upd => {
+      setStep(steps.includes("transcribe") ? 2 : 3);
       if (steps.includes("transcribe")) {
         const full = await getAudio(upd); checkCancel();
         const audio = sliceAudio(full, v.t0, v.t0 + v.dur);
@@ -1219,10 +1369,12 @@ async function runPipeline(steps) {
         if (!S.segs.length) { notes.push(t("noSpeech")); return; }
         if (SET.fixText && SET.gkey) await fixTexts(upd, 0.66, 0.72, notes);
       }
+      if (steps.includes("translate") && S.segs.length) setStep(3);
       if (steps.includes("translate") && S.segs.length) await translateAll(upd, steps.includes("transcribe") ? 0.72 : 0.05, 0.96, notes);
     });
   } catch (e) { reportError(e); }
   renderRows(); changed(); snap(); saveNow(); switchTab("lines");
+  setStep(viewStep()); ensureWave();
   if (notes.length) toast(notes.join(" "), 9000);
 }
 $("#btnGo").onclick = () => runPipeline(["transcribe", "translate"]);
@@ -1461,6 +1613,7 @@ async function renderRange(opts) {
 }
 
 $("#btnExport").onclick = () => {
+  setStep(5);
   $("#exSize").value = SET.fast ? "720" : "original"; $("#exSpeed").value = "normal";
   $("#exOptions").hidden = false; $("#exResult").hidden = true; show("mdExport");
 };
@@ -1512,6 +1665,20 @@ $("#btnClip").onclick = async () => {
 
 /* ---------- settings, help, home ---------- */
 const optLabel = id => { const s = $(id); return s.selectedOptions[0] ? s.selectedOptions[0].textContent.split(" (")[0] : ""; };
+function renderEng() {
+  const manual = SET.asr !== "auto";
+  const nm = { groq: "Groq", cloudflare: "Cloudflare", browser: t("engLocal", S.device === "webgpu" ? "GPU" : "CPU") }[SET.asr];
+  const hasGroq = !!String(SET.groqKey || "").trim(), cf = cfAvailable(), gem = !!String(SET.gkey || "").trim();
+  const pills = [[hasGroq, t("pillGroqOn"), t("pillGroqOff")], [cf, t("pillCfOn"), t("pillCfOff")], [true, t("pillLocal", S.device === "webgpu" ? "GPU" : "CPU"), ""], [gem, t("pillGemOn"), t("pillGemOff")]];
+  ["#homeEng", "#setEng"].forEach(id => {
+    const box = $(id); if (!box) return; box.innerHTML = "";
+    const h = document.createElement("h3"); h.textContent = manual ? t("engTitleManual", nm) : t("engTitleAuto");
+    const p = document.createElement("p"); p.textContent = t(manual ? "engSubManual" : "engSub");
+    const row = document.createElement("div"); row.className = "pills";
+    pills.forEach(([ok, on, off]) => { const x = document.createElement("span"); x.className = "pill " + (ok ? "ok" : "warn"); x.textContent = ok ? on : off; row.appendChild(x); });
+    box.append(h, p, row);
+  });
+}
 function renderHomeInfo() {
   $("#homeInfo").textContent = t("homeInfo", SET.lang === "auto" ? t("auto") : langName(SET.lang), langName(SET.tgt), optLabel("#setModel"), optLabel("#setEngine"));
 }
@@ -1523,7 +1690,7 @@ function syncSettings() {
   $("#setView").value = SET.view || "normal"; applyView();
   $("#setDevice").value = SET.device; $("#setHost").value = SET.host || ""; $("#setAsr").value = SET.asr; $("#setAsrHost").value = SET.asrHost || "";
   $$("#uiSw button").forEach(b => b.classList.toggle("on", b.dataset.ui === SET.ui));
-  renderHomeInfo();
+  renderHomeInfo(); renderEng();
 }
 function setChanged() {
   saveSet(); syncSettings();
@@ -1556,6 +1723,11 @@ $("#btnGroqTest").onclick = async () => {
 };
 $("#btnForgetGroq").onclick = () => { SET.groqKey = ""; resetAsr(); setChanged(); toast(t("keyForgotten")); };
 $("#btnForgetKey").onclick = () => { SET.gkey = ""; setChanged(); toast(t("keyForgotten")); };
+function showSec(sec) {
+  $$("#setNav button").forEach(b => b.classList.toggle("on", b.dataset.sec === sec));
+  $$(".setsec").forEach(x => { x.hidden = x.dataset.sec !== sec; });
+}
+$$("#setNav button").forEach(b => b.onclick = () => showSec(b.dataset.sec));
 $("#btnSettings").onclick = () => { syncSettings(); show("mdSettings"); };
 $("#btnHelp").onclick = () => show("mdHelp");
 $$("#uiSw button").forEach(b => b.onclick = () => { SET.ui = b.dataset.ui; saveSet(); applyUi(); });
