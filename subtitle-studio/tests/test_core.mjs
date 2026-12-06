@@ -1,0 +1,93 @@
+import fs from "fs";
+import * as C from "../public/js/core.js";
+const F = JSON.parse(fs.readFileSync(new URL("./fixtures.json", import.meta.url)));
+let fails = 0;
+const ok = (name, cond, extra) => { if (!cond) { fails++; console.log("FAIL", name, extra ?? ""); } };
+// 1. words to captions and retime must match Python
+F.cases.forEach((c, i) => {
+  const segs = C.wordsToSegs(JSON.parse(JSON.stringify(c.words)), "bs");
+  const same = segs.length === c.segs.length && segs.every((g, k) => Math.abs(g.s - c.segs[k].s) < 0.011 && Math.abs(g.e - c.segs[k].e) < 0.011 && g.src === c.segs[k].src);
+  ok("wordsToSegs case " + i, same, JSON.stringify([segs.length, c.segs.length]));
+  const rt = C.retimeSegs(segs.map(g => ({ ...g, tr: "translated " + g.src })), c.total);
+  const same2 = rt.length === c.retimed.length && rt.every((g, k) => Math.abs(g.s - c.retimed[k].s) < 0.011 && Math.abs(g.e - c.retimed[k].e) < 0.011);
+  ok("retime case " + i, same2, JSON.stringify(rt.slice(0, 2)) + JSON.stringify(c.retimed.slice(0, 2)));
+  // rules that must always hold
+  ok("no overlap " + i, rt.every((g, k) => k === 0 || g.s >= rt[k - 1].e - 1e-6));
+  ok("start before end " + i, rt.every(g => g.e > g.s));
+});
+// 2. split_back
+F.sb.forEach((c, i) => {
+  const r = C.splitBack(c.src, c.src.map((_, k) => k), c.tgt, c.durs, c.ns);
+  const got = c.src.map((_, k) => r[k]);
+  ok("splitBack " + i, JSON.stringify(got) === JSON.stringify(c.out), JSON.stringify([got, c.out]));
+});
+// 3. groups
+F.gr.forEach((c, i) => ok("makeGroups " + i, JSON.stringify(C.makeGroups(c.texts)) === JSON.stringify(c.groups)));
+// 4. SRT and VTT
+const segs = [{ s: 0.5, e: 2.25, src: "a", tr: "Hello" }, { s: 3661.007, e: 3662, src: "b", tr: "" }, { s: 4, e: 5, src: "c", tr: "World" }];
+ok("srt", C.toSrt(segs) === "1\n00:00:00,500 --> 00:00:02,250\nHello\n\n2\n00:00:04,000 --> 00:00:05,000\nWorld\n\n", JSON.stringify(C.toSrt(segs)));
+ok("vtt", C.toVtt(segs) === "WEBVTT\n\n00:00:00.500 --> 00:00:02.250\nHello\n\n00:00:04.000 --> 00:00:05.000\nWorld\n\n");
+ok("srt hours", C.toSrt([{ s: 3661.007, e: 3662, tr: "x" }]).includes("01:01:01,007"));
+// 5. translateSegs with a fake translator: every caption gets text, order kept
+const mk = [{ s: 0, e: 2, src: "Dobar dan svima." }, { s: 2.1, e: 4, src: "Kako ste danas" }, { s: 4.1, e: 6, src: "mi je lijepo." }];
+await C.translateSegs(mk, "bs", "en", async t => "Good day everyone. How are you today it is nice.");
+ok("translateSegs fills all", mk.every(g => g.tr.length > 0), JSON.stringify(mk));
+ok("translateSegs keeps all words", mk.map(g => g.tr).join(" ").split(" ").length >= 8);
+// 6. misc
+ok("latin", C.toLatin("Здраво свима, љуљашка") === "Zdravo svima, ljuljaška", C.toLatin("Здраво свима, љуљашка"));
+ok("numbered", JSON.stringify(C.parseNumbered("1| Hi\n 2 | There\nnoise")) === '{"1":"Hi","2":"There"}');
+ok("bestLanguage", C.bestLanguage({ hr: 1, bs: 3, en: 9 }, C.SOUTH_SLAVIC) === "bs");
+const audio = new Float32Array(16000 * 130).map((_, i) => (i % 16000 > 8000 && i % 16000 < 8100) ? 0 : 0.3);
+const parts = C.splitAudio(audio, 60);
+ok("splitAudio covers all", parts[0][0] === 0 && parts[parts.length - 1][1] === audio.length && parts.every((p, k) => k === 0 || p[0] === parts[k - 1][1]), JSON.stringify(parts));
+const wr = C.wrapLines("one two three four five six seven eight", t => t.length * 10, 120);
+ok("wrap respects width", wr.every(l => l.length * 10 <= 120) && wr.length >= 2, JSON.stringify(wr));
+const cues = C.buildCues([{ s: 0, e: 1, src: "x", tr: "one two three four five six" }], t => C.wrapLines(t, x => x.length * 10, 100), { forExport: true });
+ok("buildCues keeps one short caption on one page", cues.length === 1, JSON.stringify(cues));
+
+// pages: no orphan pages, every page stays on screen long enough
+{
+  const words = "get an education go to study and pay attention to this because it matters a lot for your future career and life so please let me know how it goes on your thesis and everything else".split(" ");
+  let bad = 0, total = 0;
+  for (let n = 4; n <= 30; n++) for (const dur of [2.5, 3, 4, 6, 9]) {
+    const text = words.slice(0, n).join(" ");
+    const cues = C.buildCues([{ s: 0, e: dur, src: "x", tr: text }], t => C.wrapLines(t, x => x.length, 26), { forExport: true });
+    total++;
+    const multi = cues.length > 1;
+    if (multi && cues.some(c => c.lines.join(" ").split(" ").length < 3)) bad++;
+    if (multi && dur >= 2.5 && cues.some(c => c.e - c.s < 0.9)) bad++;
+    if (Math.abs(cues[0].s) > 1e-9) bad++;
+    if (cues.some(c => c.lines.length > 4)) bad++;
+  }
+  ok("long captions paged without orphans or flashes (" + total + " cases)", bad === 0, "bad=" + bad);
+}
+
+console.log(fails ? "FAILED " + fails : "ALL PASSED", `(${F.cases.length} timing cases, ${F.sb.length} split cases)`);
+
+
+// recognition clean-up
+{
+  const loop = Array.from({ length: 12 }, (_, i) => ({ w: "da", s: i, e: i + 0.5 }));
+  ok("loop of one word cut to 6", C.collapseRepeats(loop).length === 6);
+  ok("normal repeats kept", C.collapseRepeats([{ w: "da", s: 0, e: 1 }, { w: "da", s: 1, e: 2 }, { w: "ne", s: 2, e: 3 }]).length === 3);
+  const a = new Float32Array(16000 * 4); for (let i = 0; i < 16000 * 2; i++) a[i] = 0.05 * Math.sin(i / 10);
+  const r = C.dropSilentWords([{ w: "x", s: 0.2, e: 0.8 }, { w: "y", s: 2.5, e: 3.5 }, { w: "z", s: 3.9, e: 3.905 }], a);
+  ok("words on silence dropped, words on sound and very short words kept", r.map(w => w.w).join("") === "xz", r.map(w => w.w).join(""));
+}
+
+// correcting the recognized text
+{
+  ok("similar: same", C.similar("dobar dan", "dobar dan") === 1);
+  ok("similar: small fix is high", C.similar("zasto ne radi", "zašto ne radi") > 0.9);
+  ok("similar: rewrite is low", C.similar("dobar dan svima", "hvala puno i vidimo se uskoro") < 0.55);
+  const segs = [{ s: 0, e: 1, src: "zasto ne radi" }, { s: 1, e: 2, src: "dobar dan svima" }, { s: 2, e: 3, src: "bez izmjene" }, { s: 3, e: 4, src: "bez odgovora" }];
+  const r = C.applyFixes(segs, [0, 1, 2, 3], { 1: "Зашто не ради", 2: "Hvala puno i vidimo se uskoro na sljedećem predavanju", 3: "bez izmjene" }, "bs");
+  ok("fix applied and turned to Latin", segs[0].src === "Zašto ne radi" && segs[0].orig === "zasto ne radi", JSON.stringify(segs[0]));
+  ok("rewrite rejected", segs[1].src === "dobar dan svima" && segs[1].orig === undefined && r.rejected === 1, JSON.stringify([segs[1], r]));
+  ok("unchanged and missing lines untouched", segs[2].orig === undefined && segs[3].orig === undefined && segs[3].src === "bez odgovora" && r.changed === 1, JSON.stringify(r));
+  const p = C.fixPrompt(["a", "b"], "bs", "Ana Anić, Firma");
+  ok("prompt has the lines, the count and the terms", p.includes("1| a\n2| b") && p.includes("exactly 2 lines") && p.includes("Ana Anić, Firma") && p.includes("Bosnian"), p);
+  ok("prompt without terms has no list", !C.fixPrompt(["a"], "en").includes("Names and terms"));
+  ok("numbered reply read back", JSON.stringify(C.parseNumbered("1| a\n2| b")) === JSON.stringify({ 1: "a", 2: "b" }));
+}
+process.exit(fails ? 1 : 0);

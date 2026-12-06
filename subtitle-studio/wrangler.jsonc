@@ -1,0 +1,15 @@
+{
+  // Subtitle Studio: one Worker with the page (./public) and the API (./worker/index.js).
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "subtitle-studio",
+  "main": "worker/index.js",
+  "compatibility_date": "2025-09-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+  // Workers AI, for the "Cloudflare" recognition engine (free daily allowance, see README)
+  "ai": {
+    "binding": "AI"
+  }
+}
