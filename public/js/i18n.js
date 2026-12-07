@@ -39,15 +39,36 @@ const D = {
   editClip: ["Uredi ovaj klip", "Edit this clip"],
   long: ["dug", "long"],
   // editor
-  zoneReels: ["Ovdje počinju dugmad Reelsa", "Reels buttons start here"],
-  zoneTikTok: ["Ovdje počinju dugmad TikToka", "TikTok buttons start here"],
   play: ["Pusti", "Play"],
   pause: ["Pauza", "Pause"],
-  undo: ["Poništi", "Undo"],
-  redo: ["Ponovi", "Redo"],
+  undo: ["\u21b6 Poništi", "\u21b6 Undo"],
+  redo: ["\u21b7 Ponovi", "\u21b7 Redo"],
+  syncLbl: ["Usklađenost sa govorom:", "Sync with the speech:"],
+  syncAuto: ["Poravnaj sa zvukom", "Align with the sound"],
+  syncTip: ["Pomjera titlove tako da počinju i završavaju kad se zaista govori. Ne zna šta se govori, samo kad ima govora.", "Moves the captions so that they start and end when someone is really speaking. It does not know what is said, only when there is speech."],
+  nudgeM: ["Svi ranije (0,1 s)", "All earlier (0.1 s)"], nudgeP: ["Svi kasnije (0,1 s)", "All later (0.1 s)"],
+  nudged: ["Svi titlovi pomjereni za {0} s.", "All captions moved by {0} s."],
+  syncDone: ["Titlovi poravnati sa zvukom: pomak {0} s, {1} granica ispravljeno.", "Captions aligned with the sound: shift {0} s, {1} edges corrected."],
+  syncNone: ["Titlovi se već poklapaju sa zvukom.", "The captions already match the sound."],
+  syncLow: ["Poravnanje preskočeno: titlovi se ne poklapaju dovoljno sa govorom u zvuku da bih bio siguran (buka ili muzika?). Ručno pomjeri sve titlove ili pogledaj Prepoznavanje.", "Alignment skipped: the captions do not match the speech in the sound well enough to be sure (noise or music?). Move all captions by hand or check the recognition."],
+  syncNoMask: ["Poravnanje preskočeno: u zvuku se ne razaznaje jasan govor.", "Alignment skipped: no clear speech in the sound."],
+  trWeak: ["{0} titlova je prevedeno rezervnim prevodiocem (MyMemory), koji je slabiji. Označeni su na vremenskoj liniji. Pokušaj kasnije Ponovo prevedi sve.", "{0} captions were translated by the backup translator (MyMemory), which is weaker. They are marked on the timeline. Try Re-translate all later."],
+  undoTip: ["Poništi: {0} (Ctrl+Z)", "Undo: {0} (Ctrl+Z)"],
+  redoTip: ["Ponovi: {0} (Ctrl+Y)", "Redo: {0} (Ctrl+Y)"],
+  undone: ["Poništeno: {0}.", "Undone: {0}."],
+  redone: ["Ponovljeno: {0}.", "Redone: {0}."],
+  hsCaps: ["titlovi", "captions"], hsStyle: ["izgled titlova", "caption look"], hsCovers: ["prekrivanja", "cover-ups"],
+  hsFrame: ["okvir", "frame"], hsTrim: ["skraćivanje", "trim"], hsChange: ["promjena", "change"],
   tlCaps: ["Titlovi", "Captions"],
   tlCovers: ["Zaklone", "Cover-ups"],
-  showZones: ["Prikaži zone dugmadi aplikacija", "Show app button zones"],
+  fbLabel: ["Format videa", "Video format"],
+  fbVert: ["9:16 (TikTok, Reels, Shorts)", "9:16 (TikTok, Reels, Shorts)"],
+  fbNo: ["Za TikTok i Instagram odaberi 9:16.", "For TikTok and Instagram choose 9:16."],
+  safeFor: ["Zone aplikacije:", "App zones:"],
+  spTikReels: ["TikTok i Instagram (najstrože)", "TikTok and Instagram (strictest)"], spNone: ["Bez zone", "No zones"],
+  safeShow: ["Prikaži", "Show"],
+  safeTip: ["Okvirne vrijednosti. Meta objavljuje 14% gore, 35% dolje i 6% sa strane (za oglase), TikTok i YouTube ne objavljuju tačne mjere za obične objave. Titlovi ostaju unutar zone. Prije objave pogledaj u pravoj aplikaciji.", "Approximate values. Meta publishes 14% at the top, 35% at the bottom and 6% at the sides (for ads); TikTok and YouTube do not publish exact numbers for ordinary posts. Captions stay inside the zone. Look at it in the real app before posting."],
+  sfTop: ["Gornja traka aplikacije", "App top bar"], sfBottom: ["Opis, korisničko ime, zvuk", "Description, username, sound"], sfRight: ["Lajk, komentar, dijeli", "Like, comment, share"],
   frameCheck: ["Tačan kadar", "Exact frame check"],
   testClip: ["Probni klip (4 s)", "Test clip (4 s)"],
   tabCaptions: ["Titlovi", "Captions"],
@@ -305,7 +326,7 @@ const D = {
   quickTitle: ["Stilovi jednim klikom", "Styles in one click"],
   quickNote: ["Fino podešavanje je u kartici Stil.", "Fine tuning is in the Style tab."],
   tlWave: ["Zvuk", "Sound"],
-  tlHint: ["Klikni blok da otvoriš titl. Povuci blok da ga pomjeriš, a rub da promijeniš trajanje. Bijele ručke na ivicama skraćuju video (tipke I i O postavljaju početak i kraj).", "Click a block to open the caption. Drag a block to move it, and its edge to change the length. The white handles at the edges trim the video (keys I and O set the start and the end)."],
+  tlHint: ["Klik na blok ga označi. Svaki blok (titl, zaklona, naslov) povuci da ga pomjeriš, a rub da mu promijeniš početak ili kraj. Bijele ručke na ivicama skraćuju video (tipke I i O postavljaju početak i kraj).", "A click selects a block. Drag any block (caption, cover-up, title) to move it, and its edge to change its start or end. The white handles at the edges trim the video (keys I and O set the start and end)."],
   findPh: ["Pronađi tekst", "Find text"],
   replPh: ["Zamijeni s", "Replace with"],
   replAll: ["Zamijeni sve", "Replace all"],
@@ -414,10 +435,14 @@ const D = {
   scBig: ["Slika je prevelika za spremanje u predložak. Predložak je spremljen bez slike.", "The picture is too large for a template. The template was saved without the picture."],
   bgFail: ["Slika se ne može otvoriti.", "The picture cannot be opened."],
   tlTexts: ["Tekst", "Text"],
-  trimIn: ["Početak ovdje", "Start here"],
-  trimOut: ["Kraj ovdje", "End here"],
+  trimIn: ["Početak ovdje (I)", "Start here (I)"],
+  trimOut: ["Kraj ovdje (O)", "End here (O)"],
+  subHint: ["Povuci da pomjeriš titlove. Uglovi mijenjaju veličinu slova. Dvaput klikni da ih vratiš na sredinu.", "Drag to move the captions. The corners change the letter size. Double-click to put them back in the middle."],
+  capCenter: ["Vrati titlove na sredinu", "Put the captions back in the middle"],
+  hInTip: ["Povuci: početak izvoza (tipka I)", "Drag: where the export starts (key I)"],
+  hOutTip: ["Povuci: kraj izvoza (tipka O)", "Drag: where the export ends (key O)"],
   trimReset: ["Cijeli klip", "Whole clip"],
-  trimInfo: ["Izvozi se od {0} do {1} ({2})", "Exported from {0} to {1} ({2})"],
+  trimInfo: ["Izvozi se samo dio: od {0} do {1} ({2}). Ostalo se odbacuje.", "Only a part is exported: from {0} to {1} ({2}). The rest is dropped."],
   trimAll: ["Izvozi se cijeli klip ({0})", "The whole clip is exported ({0})"],
   fixWarn: ["Popravi upozorenja", "Fix warnings"],
   fixDone: ["Popravljeno: {0}. Ostalo: {1}. Ctrl+Z poništava.", "Fixed: {0}. Left: {1}. Ctrl+Z undoes it."],
@@ -458,6 +483,15 @@ KORACI (traka na vrhu pokazuje gdje si)
 3. Titlovi. Provjeri tekst, vrijeme i upozorenja o brzini čitanja. "Popravi upozorenja" mijenja samo vremena (preklapanja, prekratke i prebrze titlove), nikad tekst. Sve se može poništiti (Ctrl+Z).
 4. Izvezi. Biraš uz titlove, bez titlova (samo slika) ili samo SRT datoteku. MP4 se pravi u pregledniku, kadar po kadar, pa duži klip može potrajati. Ostavi tab otvoren.
 
+POVLAČENJE (isto kao u drugim alatima za video)
+Sve se radi mišem. Titlovi na slici: povuci tekst da ga pomjeriš u svim smjerovima (vodilica pokaže sredinu), uglovi mijenjaju veličinu slova, dvaput klikni da se vrate na sredinu. Zaklone: povuci ih na slici, uglovi mijenjaju veličinu. Na vremenskoj liniji svaki blok (titl, zaklona, naslov) povlačiš da ga pomjeriš u vremenu, a rubove da mu promijeniš početak i kraj. Klik na prazno mjesto pomjera pokazivač. Razmak pokreće i zaustavlja video, Delete briše označenu zaklonu ili naslov, Ctrl+Z poništava, Ctrl+Y vraća.
+
+FORMAT I ZONE APLIKACIJA
+Iznad slike su dugmad formata. Za 9:16 se prikažu zone koje TikTok i Instagram prekrivaju svojim dugmadima i tekstom, a titlovi ostaju izvan njih. Brojevi zona su približni (za Meta oglase postoji službeno uputstvo, za TikTok i Shorts su to zaokruženi podaci iz uputstava za autore), pa ih provjeri na svom telefonu prije objave.
+
+SINKRONIZACIJA SA ZVUKOM
+Poslije prepoznavanja program poravna titlove prema stvarnom zvuku. Ako ipak kasne ili žure, koristi "Poravnaj sa zvukom" ili pomjeri sve titlove za 0,1 s dugmadima. Program ne može znati tačnost svakog titla, pa uvijek pogledaj nekoliko mjesta u klipu.
+
 SKRAĆIVANJE
 Na vremenskoj liniji povuci lijevu i desnu ručku, ili stani na mjesto i pritisni I (početak) i O (kraj). "Cijeli klip" vraća sve. Izvoz i SRT sadrže samo označeni dio.
 
@@ -483,6 +517,15 @@ STEPS (the bar at the top shows where you are)
 2. Frame. Choose the format (original, 9:16, 1:1, 4:5, 16:9) and the background (a colour or your own picture), and place the video with the mouse: drag it to move it, corners resize it, sides crop it. Add titles with the button, drag them where they belong and pick an animation. Save the frame as a template, or switch on "Remember the frame for the next clip".
 3. Captions. Check the text, the timing and the reading speed warnings. "Fix warnings" changes timing only (overlaps, captions that are too short or too fast), never the text. Everything can be undone (Ctrl+Z).
 4. Export. Choose with captions, without captions (picture only) or just an SRT file. The MP4 is made in the browser, frame by frame, so a longer clip can take a while. Keep the tab open.
+
+DRAGGING (the same as in other video tools)
+Everything is done with the mouse. Captions on the picture: drag the text to move it in any direction (a guide shows the middle), the corners change the letter size, double-click puts them back in the middle. Cover-ups: drag them on the picture, the corners resize them. On the timeline every block (caption, cover-up, title) is dragged to move it in time, and its edges change its start and end. A click on an empty spot moves the playhead. Space plays and stops the video, Delete removes the selected cover-up or title, Ctrl+Z undoes, Ctrl+Y redoes.
+
+FORMAT AND APP ZONES
+The format buttons are above the picture. For 9:16 the zones that TikTok and Instagram cover with their own buttons and text are shown, and the captions stay outside them. The zone numbers are approximate (Meta publishes official guidance for ads, the TikTok and Shorts figures are rounded numbers from creator guides), so check them on your own phone before publishing.
+
+SYNC WITH THE SOUND
+After recognition the program aligns the captions with the real sound. If they are still late or early, use "Align with the sound" or move all captions by 0.1 s with the buttons. The program cannot know how accurate each caption is, so always check a few places in the clip.
 
 TRIMMING
 On the timeline drag the left and right handles, or stop at a spot and press I (start) and O (end). "Whole clip" resets it. The export and the SRT hold only the marked part.

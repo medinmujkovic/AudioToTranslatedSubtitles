@@ -25,6 +25,16 @@ platno (format)  =  pozadina  +  video okvir (pomaknut, kadriran, zaobljen)  +  
 * **Spremanje**: projekt se pamti po nazivu, trajanju i početku klipa (`projKey`), uključujući scenu i skraćivanje. Predlošci okvira (najviše 8, slika do 900000 znakova) i "pamti okvir" imaju svoje ključeve.
 * **Ključevi** mogu ostati samo u `sessionStorage` (`SET.noKeep`). Adrese ASR i HF Workera prolaze `okHost` (https, ili http samo za localhost).
 
+## Povlačenje, poništavanje i zone (verzija 18)
+
+* **Povijest** (`HIST = {stack, idx}` u `app.js`): svaki korak je tekstualni snimak stanja (`stateStr`: titlovi, stil, zaklone, scena, skraćivanje, zona). Prvi snimak je stanje poslije prvog prepoznavanja, pa Poništi nikad ne briše sve titlove. Odgođeno spremanje (500 ms) ne dira korake za Vrati. Ctrl+Z u tekstualnom polju pripada polju dok ono ima šta poništiti, a inače uređivaču.
+* **Skraćivanje** se crta samo iz `renderTrim()` (osjenčeni dijelovi, okvir, ručke, tekst). Za cijeli klip se ništa ne crta. Povlačenje ide kroz `trackPointer`, koji prati miš na prozoru i prekida se na Escape, gubitak fokusa i `pointercancel`.
+* **Titlovi na slici**: `style.x` je položaj sredine zone (razlomak širine), `style.bottom` razmak od dna, `style.size` veličina slova. `render.js: captionZone` je jedino mjesto gdje se to računa, pregled i izvoz ga dijele. Pomaknuta zona se sužava da ostane unutar slike (ili unutar zone aplikacije), najmanje na 24 posto širine (`captionXRange`). Bez `x` ponašanje je kao prije. Položaj pripada projektu, ne zadanom stilu ni predlošku. Test: `tests/test_scene.mjs`.
+* **Zone aplikacija** (`scene.js: SAFE`, `safeFor`): udjeli slike koje treba ostaviti slobodnim (gore, dolje, desno). Meta za oglase objavljuje 14, 35 i 6 posto, vrijednosti za TikTok i Shorts su zaokružene iz uputstava za autore i označene kao približne. Titlovi se drže unutar zone (`style.safe`).
+* **Blokovi na vremenskoj liniji**: titlovi (`captions.js: shift, moveEdge`), zaklone i naslovi (`dragSpan` u `app.js`) imaju isti model: povuci blok da ga pomjeriš (trajanje ostaje), povuci rub da promijeniš početak ili kraj (najmanje 0,3 s), klik bez pomaka samo označi i pomjeri pokazivač.
+* **Sinkronizacija** (`sync.js`): omotač jačine zvuka, maska govora s histerezom, traženje jednog zajedničkog pomaka (najviše 1,5 s) pa pomjeranje granica na početke i krajeve govora. Primjenjuje se prije `retimeSegs` i samo kad je dobit jasna (`minGain`, `minCover`). Pokriveno sintetičkim zvukom u `tests/test_sync.mjs`. Nije provjereno na stvarnom govoru.
+* **Prevod** (`core.js: translateSegs`): rečenice se prevode u grupama i dijele natrag razmjerno (`splitBack`), neuspjeli dijelovi se ponavljaju u više krugova s pauzom, a slabiji motor (MyMemory) tek u drugom krugu. Titlovi prevedeni slabijim motorom dobiju oznaku (`seg.eng`) i upozorenje.
+
 ## Sigurnost
 
 | Mjera | Gdje | Provjera |

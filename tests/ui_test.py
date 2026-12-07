@@ -25,7 +25,9 @@ CORS = {"access-control-allow-origin": "*"}
 STATE = {"google": "ok", "mm": "ok", "gcalls": 0, "mcalls": 0, "gem": [], "asr": "ok", "asrcalls": [], "asr429": 0, "groq": "ok", "groqcalls": [], "gemfix": "same", "health": "ok", "gemrate": [], "gemget": []}
 def google_route(route, request):
     STATE["gcalls"] += 1
-    if STATE["google"] != "ok":
+    if STATE["google"] == "flaky" and STATE.get("gfail", 0) > 0:
+        STATE["gfail"] -= 1; route.fulfill(status=500, headers=CORS, body="x"); return
+    if STATE["google"] not in ("ok", "flaky"):
         route.fulfill(status=500, headers=CORS, body="x"); return
     if request.method == "POST":
         q = urllib.parse.parse_qs(request.post_data or "").get("q", [""])[0]
@@ -57,6 +59,15 @@ def asr_route(route, request):
                 ws.append({"word": "Rečenica%d%s" % (k, "." if i == 4 else ""), "start": round(tt, 2), "end": round(tt + 0.4, 2)})
                 tt += 0.4 + (0.5 if i == 4 else 0)
             k += 1
+        j = dict(ASR_JSON); j["words"] = ws; j["text"] = " ".join(w["word"] for w in ws); j["word_count"] = len(ws)
+        route.fulfill(status=200, content_type="application/json", headers=CORS, body=json.dumps(j)); return
+    if STATE["asr"] == "shifted":
+        # three sentences that are really spoken at 1-3 s, 5-8 s and 9-11 s (see the test file), reported 0.6 s too late
+        ws = []
+        for k, (a, b) in enumerate([(1.0, 3.0), (5.0, 8.0), (9.0, 11.0)]):
+            for i in range(4):
+                st = a + 0.6 + (b - a) * i / 4
+                ws.append({"word": "Rečenica%d%s" % (k, "." if i == 3 else ""), "start": round(st, 2), "end": round(st + (b - a) / 4 - 0.1, 2)})
         j = dict(ASR_JSON); j["words"] = ws; j["text"] = " ".join(w["word"] for w in ws); j["word_count"] = len(ws)
         route.fulfill(status=200, content_type="application/json", headers=CORS, body=json.dumps(j)); return
     if STATE["asr"] == "down":
@@ -1029,6 +1040,259 @@ with sync_playwright() as p:
     check("v17: under the strict policy the whole flow runs with no policy violation", not csp, csp)
     check("v17: under the strict policy there are no page errors", not [e for e in pg.errors if not e.startswith("console:")], pg.errors)
     ctx.close(); srv2.shutdown()
+
+    # ================= 25. version 18: undo and redo, trim drawing, format bar and app zones, translation retries, sync with the sound
+    STATE.update(google="ok", mm="ok", asr="ok", groq="ok")
+    pg = run_clip("#nochrome")
+    H = lambda: pg.evaluate("({n: __hist.stack.length, i: __hist.idx})")
+    toast_txt = lambda: pg.evaluate("document.querySelector('#toast').textContent")
+    check("v18: after the first recognition Undo has nothing to take back (the result is the starting point)", H()["n"] == 1 and H()["i"] == 0 and pg.is_disabled("#btnUndo") and pg.is_disabled("#btnRedo"), H())
+    n0 = pg.evaluate("__ss.segs.length")
+    tr_of = lambda: pg.evaluate("__ss.segs[0].tr")
+    base_tr = tr_of()
+    row(pg, 0).locator("textarea").first.fill("Prva izmjena"); time.sleep(0.8)
+    row(pg, 0).locator("textarea").first.fill("Druga izmjena"); time.sleep(0.8)
+    check("v18: Undo is available after edits", not pg.is_disabled("#btnUndo") and pg.is_disabled("#btnRedo"), H())
+    pg.click("#btnUndo"); time.sleep(0.3)
+    check("v18: one Undo takes back one edit, not all captions", pg.evaluate("__ss.segs.length") == n0 and tr_of() == "Prva izmjena", (n0, tr_of()))
+    check("v18: the message says what was undone", "titlovi" in toast_txt().lower(), toast_txt())
+    time.sleep(1.0)                      # the delayed save must not take the Redo step away
+    check("v18: Redo stays available after the delayed save", not pg.is_disabled("#btnRedo"), H())
+    pg.click("#btnRedo"); time.sleep(0.3)
+    check("v18: Redo brings the edit back", tr_of() == "Druga izmjena", tr_of())
+    pg.click("#btnUndo"); time.sleep(0.3); pg.click("#btnUndo"); time.sleep(0.3)
+    check("v18: Undo to the start keeps every caption and its first text", pg.evaluate("__ss.segs.length") == n0 and tr_of() == base_tr and pg.is_disabled("#btnUndo"), (tr_of(), base_tr, H()))
+    pg.click("#btnRedo"); time.sleep(0.3); pg.click("#btnRedo"); time.sleep(0.3)
+    check("v18: Redo twice returns to the last edit", tr_of() == "Druga izmjena" and pg.is_disabled("#btnRedo"), (tr_of(), H()))
+    # the keyboard: a caption field keeps the keys until a click elsewhere; the timeline never takes focus
+    ta = row(pg, 0).locator("textarea").first; ta.click(); ta.type("x"); time.sleep(0.8)
+    starts0 = pg.evaluate("__ss.segs.map(g => g.s)")
+    bb = pg.locator("#tlBlocks .tlb.cap").nth(2).bounding_box()
+    pg.mouse.move(bb["x"] + bb["width"] / 2, bb["y"] + bb["height"] / 2); pg.mouse.down(); pg.mouse.move(bb["x"] + bb["width"] / 2 + 30, bb["y"] + 10, steps=5); pg.mouse.up(); time.sleep(0.8)
+    starts1 = pg.evaluate("__ss.segs.map(g => g.s)")
+    check("v18: dragging a block moves it and takes the keyboard away from the caption field", starts1 != starts0 and pg.evaluate("document.activeElement.tagName") not in ("TEXTAREA", "INPUT"), (starts0, starts1, pg.evaluate("document.activeElement.tagName")))
+    pg.keyboard.press("Control+z"); time.sleep(0.4)
+    check("v18: Ctrl+Z then undoes the move", pg.evaluate("__ss.segs.map(g => g.s)") == starts0, (starts0, pg.evaluate("__ss.segs.map(g => g.s)")))
+    ta = row(pg, 0).locator("textarea").first; ta.click(); before_z = ta.input_value()
+    pg.keyboard.press("Control+z"); time.sleep(0.4)
+    check("v18: Ctrl+Z in a field with nothing of its own to undo goes to the editor", tr_of() != before_z and pg.evaluate("document.activeElement.tagName") != "TEXTAREA", (tr_of(), before_z))
+    # format bar: above the picture, with the zones of the apps
+    check("v18: the format bar shows five formats and no zones for the original format", pg.locator("#fmtBarSeg button").count() == 5 and not pg.is_visible("#safeCtl") and pg.is_visible("#fbNo") and not pg.is_visible("#safeUi"))
+    pg.click("#fmtBarSeg button[data-f='9:16']"); time.sleep(0.6)
+    ar = pg.evaluate("(() => { const s = document.querySelector('#stage'); return s.clientWidth / s.clientHeight; })()")
+    check("v18: one click on 9:16 makes the picture 9:16", pg.evaluate("__ss.scene.format") == "9:16" and abs(ar - 9 / 16) < 0.02, ar)
+    check("v18: the zone controls and the zones appear for 9:16", pg.is_visible("#safeCtl") and pg.is_visible("#safeUi") and not pg.is_visible("#fbNo"))
+    zb = pg.evaluate("({t: parseFloat(document.querySelector('#safeUi .sbt').style.height), b: parseFloat(document.querySelector('#safeUi .sbb').style.height), r: parseFloat(document.querySelector('#safeUi .sbr').style.width)})")
+    check("v18: the zones are Meta's 14% top and 35% bottom (the strictest of TikTok and Instagram)", abs(zb["t"] - 14) < 0.1 and abs(zb["b"] - 35) < 0.1 and zb["r"] > 5, zb)
+    pg.evaluate("document.querySelector('#vid').currentTime = 3"); time.sleep(0.8)
+    cap = lambda: pg.evaluate("""(() => { const s = document.querySelector('#stage').getBoundingClientRect(), c = document.querySelector('#sub').getBoundingClientRect(); return { l: (c.left - s.left) / s.width, r: (c.right - s.left) / s.width, b: (s.bottom - c.bottom) / s.height, vis: getComputedStyle(document.querySelector('#subWrap')).display !== 'none' && c.width > 0 }; })()""")
+    c1 = cap()
+    check("v18: the caption stays inside the zones (clear of the bottom 35% and the side buttons)", c1["vis"] and c1["b"] >= 0.35 - 0.012 and c1["l"] >= 0.06 - 0.012 and c1["r"] <= 0.87 + 0.012, c1)
+    pg.select_option("#safeSel", "none"); time.sleep(0.6)
+    c2 = cap()
+    check("v18: with 'no zones' the overlay goes and the caption may sit lower", not pg.is_visible("#safeUi") and c2["b"] < c1["b"] - 0.05, (c1, c2))
+    check("v18: the zone choice is remembered", pg.evaluate("JSON.parse(localStorage.getItem('ss_set3')).safe") == "none")
+    pg.select_option("#safeSel", "tikreels"); time.sleep(0.4)
+    pg.click("#btnUndo"); time.sleep(0.4)
+    check("v18: Undo takes the zone choice back", pg.evaluate("__ss.safe") == "none", pg.evaluate("__ss.safe"))
+    pg.click("#btnRedo"); time.sleep(0.4)
+    pg.click("#fmtBarSeg button[data-f='original']"); time.sleep(0.4)
+    pg.click("#btnUndo"); time.sleep(0.4)
+    check("v18: Undo takes the format back (9:16), Redo returns to the original", pg.evaluate("__ss.scene.format") == "9:16", pg.evaluate("__ss.scene.format"))
+    pg.click("#btnRedo"); time.sleep(0.4)
+    check("v18: Redo returns to the original format", pg.evaluate("__ss.scene.format") == "original")
+    # trim: drawn from the state, nothing drawn for the whole clip
+    def trim_vis():
+        return pg.evaluate("""(() => { const D = __ss.video.dur, T = __ss.trim, q = s => document.querySelector(s), vis = e => !e.hidden && e.getBoundingClientRect().width > 0;
+          return { a: T.a / D * 100, b: T.b / D * 100, L: vis(q('#trimL')) ? parseFloat(q('#trimL').style.width) : 0, R: vis(q('#trimR')) ? parseFloat(q('#trimR').style.width) : 0,
+                   F: !q('#trimFrame').hidden, hi: parseFloat(q('#hIn').style.left), ho: parseFloat(q('#hOut').style.left), info: q('#trimInfo').textContent, reset: q('#btnTrimReset').disabled }; })()""")
+    def trim_ok():
+        v = trim_vis()
+        return abs(v["L"] - v["a"]) < 0.3 and abs(v["R"] - (100 - v["b"])) < 0.3 and abs(v["hi"] - v["a"]) < 0.3 and abs(v["ho"] - v["b"]) < 0.3
+    v = trim_vis()
+    check("v18: whole clip: no shade, no frame, nothing to reset, the text says the whole clip", v["L"] == 0 and v["R"] == 0 and not v["F"] and v["reset"] and "cijeli" in v["info"].lower(), v)
+    pg.evaluate("document.querySelector('#vid').currentTime = 7"); time.sleep(0.3); pg.click("#btnOut")
+    pg.evaluate("document.querySelector('#vid').currentTime = 2"); time.sleep(0.3); pg.click("#btnIn"); time.sleep(0.3)
+    v = trim_vis()
+    check("v18: after In and Out the shade, frame, handles and text all show the same range", trim_ok() and v["F"] and v["L"] > 10 and v["R"] > 30 and not v["reset"] and "samo dio" in v["info"], v)
+    pg.click("#btnUndo"); time.sleep(0.3)
+    check("v18: the drawing follows Undo", trim_ok(), trim_vis())
+    pg.click("#btnRedo"); time.sleep(0.3)
+    check("v18: the drawing follows Redo", trim_ok() and trim_vis()["F"], trim_vis())
+    # dragging a handle, and no handle that keeps following the mouse afterwards
+    tlb = pg.locator("#tl").bounding_box(); ho = pg.locator("#hOut").bounding_box()
+    pg.mouse.move(ho["x"] + ho["width"] / 2, ho["y"] + ho["height"] / 2); pg.mouse.down(); pg.mouse.move(tlb["x"] + tlb["width"] * 0.75, ho["y"] + 5, steps=8)
+    check("v18: the time is shown while a handle is dragged", pg.is_visible("#tlTip"))
+    pg.mouse.up(); time.sleep(0.2)
+    b_after = pg.evaluate("__ss.trim.b"); D = pg.evaluate("__ss.video.dur")
+    check("v18: dragging the end handle sets the end (75%)", abs(b_after / D - 0.75) < 0.03 and trim_ok(), (b_after, D))
+    pg.mouse.move(tlb["x"] + tlb["width"] * 0.4, ho["y"] + 5, steps=5); time.sleep(0.2)
+    check("v18: after the button is let go the handle no longer follows the mouse", abs(pg.evaluate("__ss.trim.b") - b_after) < 1e-6 and not pg.is_visible("#tlTip"), pg.evaluate("__ss.trim"))
+    hi = pg.locator("#hIn").bounding_box()
+    pg.mouse.move(hi["x"] + hi["width"] / 2, hi["y"] + hi["height"] / 2); pg.mouse.down(); pg.mouse.move(tlb["x"] + tlb["width"] * 0.3, hi["y"] + 5, steps=6)
+    a_mid = pg.evaluate("__ss.trim.a")
+    pg.evaluate("window.dispatchEvent(new PointerEvent('pointercancel'))")
+    pg.mouse.move(tlb["x"] + tlb["width"] * 0.5, hi["y"] + 5, steps=6); time.sleep(0.2)
+    check("v18: a cancelled drag (pointercancel) ends at once", abs(pg.evaluate("__ss.trim.a") - a_mid) < 1e-6, (a_mid, pg.evaluate("__ss.trim.a")))
+    pg.mouse.up(); time.sleep(0.4)
+    # a damaged range does not break the drawing
+    pg.evaluate("__ss.trim = { a: NaN, b: 'x' }"); pg.evaluate("document.querySelector('#vid').currentTime = 5"); time.sleep(0.3); pg.click("#btnOut"); time.sleep(0.3)
+    tv = pg.evaluate("__ss.trim")
+    check("v18: a damaged trim is repaired to a valid range and drawn correctly", all(isinstance(tv[k], (int, float)) and tv[k] == tv[k] for k in "ab") and tv["b"] > tv["a"] and trim_ok(), tv)
+    pg.evaluate("document.querySelector('#vid').currentTime = 4"); time.sleep(0.3); pg.click("#btnOut"); time.sleep(0.3)
+    pg.click("#btnTrimReset"); time.sleep(0.3)
+    v = trim_vis()
+    check("v18: Whole clip clears the drawing again", v["L"] == 0 and v["R"] == 0 and not v["F"] and v["reset"], v)
+    pg.evaluate("document.querySelector('#vid').currentTime = 6"); time.sleep(0.3); pg.click("#btnOut"); time.sleep(0.9)
+    pg2 = new_page("", pg.context)
+    pg2.set_input_files("#fileIn", ROOT + "/tests/test.webm"); pg2.click("#chWhole")
+    pg2.wait_for_selector("#editor:not([hidden])", timeout=20000); time.sleep(1.0)
+    tv2 = pg2.evaluate("""(() => { const D = __ss.video.dur, T = __ss.trim; return { b: T.b, W: parseFloat(document.querySelector('#trimR').style.width), D }; })()""")
+    check("v18: a restored project draws the restored trim", abs(tv2["b"] - 6) < 0.1 and abs(tv2["W"] - (100 - tv2["b"] / tv2["D"] * 100)) < 0.3, tv2)
+    check("v18: ruler with times is drawn", pg2.locator("#ruler .tk").count() >= 3)
+    check("v18: no page errors (history, trim, format bar)", not [e for e in pg.errors + pg2.errors if not e.startswith("console:")], pg.errors + pg2.errors)
+    pg2.close()
+    # sync: nudging all captions
+    s_old = pg.evaluate("__ss.segs.map(g => g.s)")
+    pg.click("#btnNudgeP"); time.sleep(0.3)
+    s_new = pg.evaluate("__ss.segs.map(g => g.s)")
+    check("v18: 'all later' moves every caption by 0.1 s", all(abs(b - a - 0.1) < 0.02 for a, b in zip(s_old, s_new)), (s_old, s_new))
+    pg.click("#btnUndo"); time.sleep(0.3)
+    check("v18: Undo takes the nudge back", pg.evaluate("__ss.segs.map(g => g.s)") == s_old)
+    for _ in range(6): pg.click("#btnNudgeM"); time.sleep(0.05)
+    sg = pg.evaluate("({m: Math.min(...__ss.segs.map(g => g.s)), ok: __ss.segs.every(g => g.e > g.s)})")
+    check("v18: 'all earlier' never goes below zero and keeps every caption valid", sg["m"] >= 0 and sg["ok"], sg)
+    pg.click("#btnSync"); time.sleep(2.0)
+    check("v18: the align button answers and breaks nothing", any(x in toast_txt() for x in ("Poravnanje preskočeno", "poravnati sa zvukom", "već poklapaju")) and pg.evaluate("__ss.segs.every((g, i, a) => g.e > g.s && (i === 0 || g.s >= a[i - 1].e - 1e-6))"), toast_txt())
+    pg.context.close()
+
+    # ---- translation: a service that fails at first is asked again; the backup is marked and named
+    gc0, mc0 = STATE["gcalls"], STATE["mcalls"]
+    STATE["google"] = "flaky"; STATE["gfail"] = 3
+    pg = run_clip("#nochrome")
+    sg = pg.evaluate("({all: __ss.segs.every(g => (g.tr || '').trim()), weak: __ss.segs.filter(g => g.eng).length, n: __ss.segs.length})")
+    check("v18: Google fails at first and answers later: every caption is translated without the backup", sg["all"] and sg["weak"] == 0 and STATE["mcalls"] == mc0 and STATE["gcalls"] - gc0 > 3, (sg, STATE["gcalls"] - gc0, STATE["mcalls"] - mc0))
+    pg.context.close()
+    STATE["google"] = "down"; mc0 = STATE["mcalls"]
+    pg = run_clip("#nochrome")
+    sg = pg.evaluate("({all: __ss.segs.every(g => (g.tr || '').trim()), weak: __ss.segs.filter(g => g.eng === 'MyMemory').length, blocks: document.querySelectorAll('#tlBlocks .tlb.cap.weak').length, note: document.querySelector('#trNote').textContent})")
+    check("v18: with Google down the backup translates, and those captions are marked and the person is told", sg["all"] and sg["weak"] > 0 and sg["blocks"] == sg["weak"] and "MyMemory" in sg["note"] and STATE["mcalls"] > mc0, sg)
+    pg.context.close()
+    STATE["google"] = "ok"
+
+    # ---- sync in the pipeline: a clip with speech at 1-3, 5-8 and 9-11 s; the recognizer reports the words 0.6 s late
+    sync_path = "/tmp/sync_test.mp4"
+    if not os.path.exists(sync_path):
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=5", "-f", "lavfi", "-i", "sine=frequency=220:sample_rate=16000", "-af", "volume='if(between(t,1,3)+between(t,5,8)+between(t,9,11),1,0.01)':eval=frame", "-t", "12", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", sync_path], check=True)
+    STATE["asr"] = "shifted"
+    pg = new_page("#nochrome-groq")
+    pg.set_input_files("#fileIn", sync_path); pg.click("#chWhole")
+    pg.wait_for_selector("#editor:not([hidden])", timeout=20000); wait_idle(pg)
+    st = pg.evaluate("__ss.segs.map(g => [g.s, g.e])")
+    truth = [(1, 3), (5, 8), (9, 11)]
+    check("v18: the captions start where the speech starts (0.6 s late words were pulled back)", len(st) >= 3 and all(abs(st[i][0] - truth[i][0]) < 0.2 for i in range(3)), st)
+    check("v18: ... and the start is not later than the speech", all(st[i][0] <= truth[i][0] + 0.05 for i in range(3)), st)
+    check("v18: the message tells about the alignment", "poravnati" in toast_txt(), toast_txt())
+    check("v18: no page errors (sync, translation retries)", not [e for e in pg.errors if not e.startswith("console:")], pg.errors)
+    pg.context.close()
+    STATE["asr"] = "ok"
+    # ================= 26. version 18: drag and drop everywhere (captions on the picture, cover-ups, blocks on the timeline)
+    STATE.update(google="ok", mm="ok", asr="ok", groq="ok")
+    pg = run_clip("#nochrome")
+    pg.evaluate("document.querySelector('#vid').currentTime = 1"); time.sleep(0.7)
+    sb = lambda: pg.locator("#sub").bounding_box()
+    ctr = lambda b: (b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+    st_of = lambda: pg.evaluate("({x: __ss.style.x, b: __ss.style.bottom, s: __ss.style.size, hasx: 'x' in __ss.style})")
+    b0 = sb(); st0 = st_of()
+    check("dd: a caption shows at 1 s", bool(b0) and b0["width"] > 10, b0)
+    cx, cy = ctr(b0)
+    pg.mouse.move(cx, cy)
+    check("dd: pointing at the caption shows a frame with four corner handles", pg.evaluate("getComputedStyle(document.querySelector('#subFx')).display") == "block" and pg.locator("#subFx i").count() == 4)
+    pg.mouse.down(); pg.mouse.move(cx - 80, cy - 60, steps=6); pg.mouse.up(); time.sleep(0.7)
+    st1 = st_of(); b1 = sb()
+    check("dd: dragging the caption moves it sideways and up", st1["x"] is not None and st1["x"] < 0.5 and st1["b"] > st0["b"] + 5 and ctr(b1)[0] < cx - 40 and b1["y"] < b0["y"] - 30, (st0, st1, b0, b1))
+    cx1, cy1 = ctr(b1)
+    pg.mouse.move(cx1, cy1); pg.mouse.down(); pg.mouse.move(cx1 + 80, cy1 + 60, steps=6)
+    guide_on = pg.evaluate("!document.querySelector('#subGuide').hidden")
+    pg.mouse.up(); time.sleep(0.7)
+    st2 = st_of()
+    check("dd: back at the middle the caption snaps (a guide shows) and forgets the sideways position", guide_on and not st2["hasx"] and st2["b"] == st0["b"], (guide_on, st2, st0))
+    check("dd: the guide goes away after the drag", pg.evaluate("document.querySelector('#subGuide').hidden"))
+    pg.click("#btnUndo"); time.sleep(0.4)
+    check("dd: Undo puts the caption where it was before the move back", st_of()["x"] is not None and st_of()["x"] < 0.5, st_of())
+    pg.click("#btnRedo"); time.sleep(0.4)
+    # the corners change the size of the letters
+    b2 = sb(); cx2, cy2 = ctr(b2); pg.mouse.move(cx2, cy2); size0 = st_of()["s"]
+    h = pg.locator("#subFx i[data-c=se]").bounding_box(); hx, hy = ctr(h)
+    pg.mouse.move(hx, hy); pg.mouse.down(); pg.mouse.move(hx + 60, hy + 30, steps=6); pg.mouse.up(); time.sleep(0.7)
+    size1 = st_of()["s"]
+    check("dd: dragging a corner outwards makes the letters larger", size1 > size0 + 0.3 and 2 <= size1 <= 7, (size0, size1))
+    check("dd: the size slider shows the new size", abs(float(pg.input_value("#lkSize")) - size1) < 0.05, (pg.input_value("#lkSize"), size1))
+    b3 = sb(); cx3, cy3 = ctr(b3); pg.mouse.move(cx3, cy3)
+    h = pg.locator("#subFx i[data-c=nw]").bounding_box(); hx, hy = ctr(h)
+    pg.mouse.move(hx, hy); pg.mouse.down(); pg.mouse.move(hx + 60, hy + 30, steps=6); pg.mouse.up(); time.sleep(0.7)
+    size2 = st_of()["s"]
+    check("dd: dragging a corner inwards makes them smaller, never below the smallest size", size2 < size1 - 0.3 and size2 >= 2, (size1, size2))
+    pg.click("#btnUndo"); time.sleep(0.4)
+    check("dd: Undo takes the resize back", abs(st_of()["s"] - size1) < 0.05, (st_of(), size1))
+    pg.dblclick("#sub"); time.sleep(0.7)
+    st3 = st_of()
+    check("dd: a double click puts the captions back in the middle", not st3["hasx"] and st3["b"] == st0["b"], st3)
+    pg.mouse.move(*ctr(sb())); pg.mouse.down(); pg.mouse.move(ctr(sb())[0] - 60, ctr(sb())[1], steps=4); pg.mouse.up(); time.sleep(0.6)
+    check("dd: moved again", st_of()["hasx"], st_of())
+    pg.click("[data-tab=look]"); time.sleep(0.3)
+    pg.click("#btnCapCenter"); time.sleep(0.5)
+    check("dd: the button in the style tab does the same", not st_of()["hasx"] and st_of()["b"] == st0["b"], st_of())
+    # a cover-up: four corners, and the blocks on the timeline
+    pg.click(".tabs button[data-tab=hide]")
+    box = pg.locator("#stage").bounding_box()
+    pg.mouse.move(box["x"] + box["width"] * 0.2, box["y"] + box["height"] * 0.2)
+    pg.mouse.down(); pg.mouse.move(box["x"] + box["width"] * 0.5, box["y"] + box["height"] * 0.4, steps=5); pg.mouse.up(); time.sleep(0.4)
+    check("dd: the selected cover-up has four corner handles", pg.locator("#covers .cv.sel .hd").count() == 4, pg.locator("#covers .cv.sel .hd").count())
+    c0 = pg.evaluate("({...__ss.covers[0]})")
+    h = pg.locator("#covers .cv.sel .hd[data-c=nw]").bounding_box(); hx, hy = ctr(h)
+    pg.mouse.move(hx, hy); pg.mouse.down(); pg.mouse.move(hx + 25, hy + 12, steps=5); pg.mouse.up(); time.sleep(0.4)
+    c1 = pg.evaluate("({...__ss.covers[0]})")
+    check("dd: the top left corner moves the top left, the opposite corner stays", c1["x"] > c0["x"] + 0.01 and c1["y"] > c0["y"] + 0.005 and abs(c1["x"] + c1["w"] - c0["x"] - c0["w"]) < 1e-6 and abs(c1["y"] + c1["h"] - c0["y"] - c0["h"]) < 1e-6, (c0, c1))
+    h = pg.locator("#covers .cv.sel .hd[data-c=ne]").bounding_box(); hx, hy = ctr(h)
+    pg.mouse.move(hx, hy); pg.mouse.down(); pg.mouse.move(hx + 25, hy - 4, steps=5); pg.mouse.up(); time.sleep(0.4)
+    c2 = pg.evaluate("({...__ss.covers[0]})")
+    check("dd: the top right corner moves the top right, the bottom left stays", c2["w"] > c1["w"] + 0.01 and abs(c2["x"] - c1["x"]) < 1e-6 and abs(c2["y"] + c2["h"] - c1["y"] - c1["h"]) < 1e-6, (c1, c2))
+    pg.uncheck("#cpWhole"); pg.fill("#cpFrom", "1"); pg.fill("#cpTo", "7"); time.sleep(0.4)
+    tlb = lambda sel: pg.locator("#tlBlocks " + sel).first.bounding_box()
+    cov = lambda: pg.evaluate("({w: __ss.covers[0].whole, f: __ss.covers[0].from, t: __ss.covers[0].to})")
+    k0 = cov(); bb = tlb(".tlb.cov"); x, y = ctr(bb)
+    pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.move(x + 100, y, steps=8); pg.mouse.up(); time.sleep(0.6)
+    k1 = cov()
+    check("dd: dragging the cover-up block on the timeline moves it in time, the length stays", k1["f"] > k0["f"] + 0.5 and abs((k1["t"] - k1["f"]) - (k0["t"] - k0["f"])) < 0.15 and not k1["w"], (k0, k1))
+    hl = tlb(".tlb.cov i.hl"); x, y = ctr(hl)
+    pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.move(x + 50, y, steps=6); pg.mouse.up(); time.sleep(0.6)
+    k2 = cov()
+    check("dd: the left edge changes only the start", k2["f"] > k1["f"] + 0.2 and abs(k2["t"] - k1["t"]) < 1e-6, (k1, k2))
+    hr = tlb(".tlb.cov i.hr"); x, y = ctr(hr)
+    pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.move(x - 40, y, steps=6); pg.mouse.up(); time.sleep(0.6)
+    k3 = cov()
+    check("dd: the right edge changes only the end, and the cover-up never gets shorter than 0.3 s", k3["t"] < k2["t"] - 0.2 and abs(k3["f"] - k2["f"]) < 1e-6 and k3["t"] - k3["f"] >= 0.3 - 1e-6, (k2, k3))
+    pg.mouse.move(*ctr(tlb(".tlb.cov i.hr"))); pg.mouse.down(); pg.mouse.move(ctr(tlb(".tlb.cov i.hl"))[0] - 400, ctr(tlb(".tlb.cov"))[1], steps=8); pg.mouse.up(); time.sleep(0.6)
+    k4 = cov()
+    check("dd: pulling the right edge far to the left stops at the minimum length", abs((k4["t"] - k4["f"]) - 0.3) < 0.11, k4)
+    pg.keyboard.press("Control+z"); time.sleep(0.4)
+    check("dd: Ctrl+Z takes the last move of the block back", abs(cov()["t"] - k3["t"]) < 1e-6, (cov(), k3))
+    # a title
+    pg.click("[data-tab=frame]"); acc(pg, "texts"); pg.click("#txAdd"); time.sleep(0.4)
+    pg.uncheck("#txWhole"); pg.fill("#txFrom", "1"); pg.fill("#txTo", "7"); pg.locator("#txTo").dispatch_event("change"); time.sleep(0.4)
+    tx = lambda: pg.evaluate("({f: __ss.scene.texts[0].from, t: __ss.scene.texts[0].to})")
+    t0 = tx(); check("dd: the title has a time range to work with", t0["f"] == 1 and t0["t"] == 7, t0)
+    bb = tlb(".tlb.txt"); x, y = ctr(bb)
+    pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.move(x + 100, y, steps=8); pg.mouse.up(); time.sleep(0.6)
+    t1 = tx()
+    check("dd: dragging the title block moves it in time, the length stays", t1["f"] > t0["f"] + 0.5 and abs((t1["t"] - t1["f"]) - 6) < 0.15, (t0, t1))
+    hr = tlb(".tlb.txt i.hr"); x, y = ctr(hr)
+    pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.move(x - 50, y, steps=6); pg.mouse.up(); time.sleep(0.6)
+    t2 = tx()
+    check("dd: the right edge of a title changes only its end", t2["t"] < t1["t"] - 0.2 and abs(t2["f"] - t1["f"]) < 1e-6, (t1, t2))
+    check("dd: no page errors while dragging", not [e for e in pg.errors if not e.startswith("console:")], pg.errors)
+    pg.context.close()
     STATE["asr"] = "ok"
     br.close()
 print("\nFAILED:" if fails else "\nALL PASSED", fails)

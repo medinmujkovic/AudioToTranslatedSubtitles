@@ -67,12 +67,31 @@ header{height:56px;display:flex;align-items:center;gap:10px;padding:0 16px;backg
 #layer.editing .cv{pointer-events:auto;cursor:move}
 .cv.ghostcv{border:1px dashed #fff8;opacity:.5}
 .cv.sel{outline:2px solid var(--lv)}
-.cv .hd{position:absolute;right:-6px;bottom:-6px;width:14px;height:14px;background:var(--lv);border:2px solid #fff;border-radius:4px;cursor:nwse-resize}
-#guides{position:absolute;inset:0;z-index:3;pointer-events:none}
-#guides div{position:absolute;left:0;right:0;height:2px;font-size:10px;color:#fff}
-#guides span{background:#0009;padding:0 4px}
+.cv .hd{position:absolute;width:14px;height:14px;background:var(--lv);border:2px solid #fff;border-radius:4px}
+.cv .hd[data-c=nw]{left:-7px;top:-7px;cursor:nwse-resize}.cv .hd[data-c=ne]{right:-7px;top:-7px;cursor:nesw-resize}
+.cv .hd[data-c=sw]{left:-7px;bottom:-7px;cursor:nesw-resize}.cv .hd[data-c=se]{right:-7px;bottom:-7px;cursor:nwse-resize}
+/* platform zones on the 9:16 picture: shaded where the app draws its own buttons, never part of the export */
+#safeUi{position:absolute;inset:0;z-index:3;pointer-events:none;outline:2px dashed #4ade80aa;outline-offset:-2px}
+#safeUi .sb{position:absolute;background:repeating-linear-gradient(135deg,#000a 0 5px,#0006 5px 10px);display:flex;color:#fff;font-size:10px;line-height:1.2}
+#safeUi .sb span{background:#000b;padding:1px 5px;border-radius:4px;margin:auto;text-align:center}
+#safeUi .sbr span,#safeUi .sbl span{writing-mode:vertical-rl}
+#safeUi .sbt{left:0;right:0;top:0}#safeUi .sbb{left:0;right:0;bottom:0}
+#safeUi .sbl{left:0;top:0;bottom:0}#safeUi .sbr{right:0;top:0;bottom:0}
+.fmtbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.fmtbar .fbl{color:var(--mu);font-size:12px}
+.fmtbar .seg{flex:0 1 auto}.fmtbar .seg button{flex:0 0 auto;padding:6px 12px;font-size:13px}
+.fbsafe{display:flex;align-items:center;gap:12px}
+.fbsafe .sl{display:flex;align-items:center;gap:6px;margin:0;font-weight:400;color:var(--mu);font-size:12px}
+.fbsafe select{padding:5px 8px;font-size:13px}
+.fbsafe .chk{margin:0;font-weight:400;font-size:13px}
 #subWrap{position:absolute;left:0;right:0;z-index:4;display:flex;justify-content:center;pointer-events:none}
-#sub{pointer-events:auto;cursor:ns-resize;text-align:center;font-weight:700;touch-action:none;user-select:none}
+#sub{pointer-events:auto;cursor:move;text-align:center;font-weight:700;touch-action:none;user-select:none}
+#subFx{position:absolute;inset:-6px;border:1.5px dashed #fffd;border-radius:5px;box-shadow:0 0 0 1px #0007;pointer-events:none;display:none}
+#sub:hover + #subFx,#subFx:hover,#subWrap.drag #subFx{display:block}
+#subFx i{position:absolute;width:12px;height:12px;background:#fff;border:2px solid var(--lt);border-radius:50%;pointer-events:auto;touch-action:none}
+#subFx i[data-c=nw]{left:-8px;top:-8px;cursor:nwse-resize}#subFx i[data-c=ne]{right:-8px;top:-8px;cursor:nesw-resize}
+#subFx i[data-c=sw]{left:-8px;bottom:-8px;cursor:nesw-resize}#subFx i[data-c=se]{right:-8px;bottom:-8px;cursor:nwse-resize}
+#subGuide{position:absolute;top:0;bottom:0;width:1px;z-index:5;background:var(--lt);pointer-events:none}
 #sub div{white-space:pre}
 #drawBox{position:absolute;z-index:5;border:2px dashed #fff;background:#4da3ff44;pointer-events:none}
 .ctrl{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -80,19 +99,21 @@ header{height:56px;display:flex;align-items:center;gap:10px;padding:0 16px;backg
 .tlwrap{display:flex;gap:8px}
 .tllabels{width:66px;display:flex;flex-direction:column;color:var(--mu);font-size:11px}
 .tllabels div{height:20px;line-height:20px;margin-top:2px;padding-left:8px;border-left:3px solid transparent}
+.tllabels .lr{height:18px;margin-top:0}
 .tllabels .lc{border-left-color:var(--lc)}.tllabels .lv{border-left-color:var(--lv)}.tllabels .lt{border-left-color:var(--lt)}
 .tllabels .lw{height:60px;line-height:56px;margin-top:0}
-#tl{position:relative;flex:1;height:128px;background:var(--pan);border:1px solid var(--line);border-radius:8px;overflow:hidden;cursor:pointer;touch-action:none}
-#wave{position:absolute;left:0;top:0;width:100%;height:60px;pointer-events:none}
+#tl{position:relative;flex:1;height:146px;background:var(--pan);border:1px solid var(--line);border-radius:8px;overflow:hidden;cursor:pointer;touch-action:none}
+#wave{position:absolute;left:0;top:18px;width:100%;height:60px;pointer-events:none}
 #tlBlocks{position:absolute;inset:0}
 .tlb{position:absolute;border-radius:4px;min-width:3px}
-.tlb.cap{top:62px;height:20px;background:var(--lc);cursor:grab}
+.tlb.cap{top:80px;height:20px;background:var(--lc);cursor:grab}
 .tlb.cap.sel{outline:2px solid #fff}
 .tlb .hl,.tlb .hr{position:absolute;top:0;bottom:0;width:6px;cursor:ew-resize}
 .tlb .hl{left:0}.tlb .hr{right:0}
-.tlb.cap.ghost{opacity:.4}
-.tlb.cov{top:84px;height:20px;background:var(--lv)}
-.tlb.txt{top:106px;height:20px;background:var(--lt);cursor:default}
+.tlb.cap.weak{outline:2px solid var(--warn)}
+.tlb.cap.ghost{background:repeating-linear-gradient(135deg,#2dd4bf55 0 4px,#2dd4bf22 4px 8px);outline:1px dashed var(--lc)}
+.tlb.cov{top:102px;height:20px;background:var(--lv);cursor:grab}
+.tlb.txt{top:124px;height:20px;background:var(--lt);cursor:grab}
 #tlHead{position:absolute;top:0;bottom:0;width:2px;background:#fff;pointer-events:none}
 /* right */
 .right{border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;background:var(--pan)}
@@ -143,7 +164,7 @@ details>summary{cursor:pointer;color:var(--mu);margin-bottom:8px}
 .bar{height:10px;background:var(--bg);border-radius:6px;overflow:hidden;margin:12px 0 6px}
 .bar>div{height:100%;width:0;background:var(--ac);transition:width .3s}
 .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
-#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:80;display:flex;flex-direction:column;gap:8px;align-items:center}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:80;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
 #toast .t{background:#222838;border:1px solid var(--line);border-radius:10px;padding:10px 16px;max-width:80vw;white-space:pre-line}
 #frameImg{max-width:100%;max-height:70vh;display:block;margin:auto;border-radius:8px}
 a.dl{display:inline-block;text-decoration:none;color:#fff}
@@ -253,11 +274,16 @@ a.dl{display:inline-block;text-decoration:none;color:#fff}
 #snapV,#snapH{position:absolute;background:var(--lt);pointer-events:none}
 #snapV{left:50%;top:0;bottom:0;width:1px}#snapH{top:50%;left:0;right:0;height:1px}
 
-/* trim: shaded outside parts and white handles on the timeline */
-.trimsh{position:absolute;top:0;bottom:0;background:#0b0e14cc;pointer-events:none;z-index:2}
+/* trim: the part that is exported has a white frame and handles; what is dropped is hatched. Nothing is drawn when the whole clip is exported. */
+.trimsh{position:absolute;top:18px;bottom:0;background:repeating-linear-gradient(135deg,#0b0e14e6 0 6px,#0b0e14b3 6px 12px);pointer-events:none;z-index:2}
 #trimL{left:0}#trimR{right:0}
-.thandle{position:absolute;top:0;bottom:0;width:10px;margin-left:-5px;background:#fff;border-radius:3px;cursor:ew-resize;z-index:4;opacity:.92}
-.thandle::after{content:"";position:absolute;left:4px;top:38%;bottom:38%;width:2px;background:#0e1117;border-radius:1px}
+#trimFrame{position:absolute;top:18px;bottom:0;border-top:2px solid #fff;border-bottom:2px solid #fff;pointer-events:none;z-index:3}
+.thandle{position:absolute;top:0;bottom:0;width:14px;margin-left:-7px;background:#fff;border-radius:5px;cursor:ew-resize;z-index:4}
+.thandle::after{content:"";position:absolute;left:6px;top:35%;bottom:35%;width:2px;background:#0e1117;border-radius:1px}
+.thandle:hover,.thandle.drag{background:var(--lv)}
+#ruler{position:absolute;left:0;right:0;top:0;height:18px;pointer-events:none;border-bottom:1px solid var(--line);background:var(--pan2)}
+#ruler .tk{position:absolute;top:0;height:100%;border-left:1px solid var(--line2);padding-left:4px;font-size:10px;line-height:17px;color:var(--mu);white-space:nowrap}
+#tlTip{position:absolute;top:20px;z-index:6;background:#fff;color:#0e1117;font-size:11px;font-weight:600;padding:1px 6px;border-radius:5px;pointer-events:none;transform:translateX(-50%);white-space:nowrap}
 #trimBar{margin-top:-4px}
 
 /* setup guide */

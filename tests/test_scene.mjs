@@ -4,6 +4,7 @@ import {
   boxRect, cropRect, moveBox, resizeBox, alignBox, snapTo, newText, cleanText, textVisible, wrapLines,
   cleanColor, cleanFont, fromTemplate, toTemplate, MAX_TEXTS, MAX_TEXT_LEN,
 } from "../public/js/scene.js";
+import { captionZone, captionXRange, ZONE_W, MIN_ZONE_W } from "../public/js/render.js";
 
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) <= e, `${a} is not near ${b}`);
 
@@ -115,5 +116,35 @@ const back = fromTemplate(JSON.stringify(tpl), 1920, 1080);
 assert.equal(back.format, "9:16"); assert.equal(back.texts[0].text, "Predavanje 1");
 assert.equal(fromTemplate("{broken", 1, 1), null); assert.equal(fromTemplate("5", 1, 1), null); assert.equal(fromTemplate(null, 1, 1), null);
 assert.notEqual(tpl, s916, "a template is a copy");
+
+// ---- the caption zone: default, moved sideways, inside a platform zone
+{
+  const W = 1080, H = 1920, base = { size: 3.4, bottom: 24 }, SAFE = { l: 0.06, r: 0.16, t: 0.14, b: 0.35 };
+  const z0 = captionZone(W, H, base, null);
+  near(z0.cx, W / 2); near(z0.w, W * ZONE_W);
+  const zc = captionZone(W, H, { ...base, x: 0.5 }, null);
+  near(zc.cx, z0.cx); near(zc.w, z0.w);   // x in the middle is the same as no x at all
+  const zl = captionZone(W, H, { ...base, x: 0.3 }, null);
+  near(zl.cx, 0.3 * W); assert.ok(zl.w < z0.w, "off centre the zone gets narrower");
+  assert.ok(zl.cx - zl.w / 2 >= W * (1 - ZONE_W) / 2 - 1e-6, "and stays inside the margin of the picture");
+  const [lo, hi] = captionXRange(base);
+  const zfar = captionZone(W, H, { ...base, x: -3 }, null), zfar2 = captionZone(W, H, { ...base, x: 9 }, null);
+  near(zfar.cx, lo * W); near(zfar2.cx, hi * W); near(zfar.w, MIN_ZONE_W * W - 0 , W * 0.001);
+  assert.equal(captionZone(W, H, { ...base, x: "abc" }, null).cx, z0.cx, "a damaged x is ignored");
+  assert.equal(captionZone(W, H, { ...base, x: NaN }, null).cx, z0.cx);
+  // with an anchor (a cover-up that holds the captions) x does nothing
+  const za = captionZone(W, H, { ...base, x: 0.2 }, { x: 0.5, y: 0.5, w: 0.4, h: 0.1 });
+  near(za.cx, 0.5 * W); near(za.w, 0.4 * W);
+  // inside a platform zone the caption never leaves it
+  const s0 = captionZone(W, H, { ...base, safe: SAFE }, null);
+  near(s0.cx, W * (SAFE.l + (1 - SAFE.l - SAFE.r) / 2)); near(s0.w, W * (1 - SAFE.l - SAFE.r));
+  const [slo, shi] = captionXRange({ ...base, safe: SAFE });
+  for (const x of [-1, 0.1, 0.4, 0.7, 0.95, 4]) {
+    const z = captionZone(W, H, { ...base, safe: SAFE, x }, null);
+    assert.ok(z.cx - z.w / 2 >= W * SAFE.l - 1e-6 && z.cx + z.w / 2 <= W * (1 - SAFE.r) + 1e-6, "zone inside the platform zone for x=" + x);
+    assert.ok(z.cx >= slo * W - 1e-6 && z.cx <= shi * W + 1e-6);
+  }
+  assert.ok(captionXRange({ ...base, safe: SAFE })[1] < captionXRange(base)[1], "the right limit is nearer with the side buttons");
+}
 
 console.log("SCENE tests passed");

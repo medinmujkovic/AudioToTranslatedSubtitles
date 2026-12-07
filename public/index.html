@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="css/styles.css"></head>
 <body>
 <header>
-  <div class="brand">Subtitle Studio <span class="mu small" style="font-weight:400">v17, 06.12.</span></div>
+  <div class="brand">Subtitle Studio <span class="mu small" style="font-weight:400">v18, 07.12.</span></div>
   <div class="fname" id="fileName"></div>
   <ol id="steps" aria-label="Steps">
     <li data-step="1"><span class="sn">1</span><b data-i="step1"></b></li>
@@ -94,6 +94,21 @@
 
 <section id="editor" hidden>
   <div class="left">
+    <div class="fmtbar" id="fmtBar">
+      <span class="fbl" data-i="fbLabel"></span>
+      <div class="seg" id="fmtBarSeg">
+        <button data-f="original" data-i="fmOriginal"></button><button data-f="9:16" data-i="fbVert"></button><button data-f="1:1">1:1</button><button data-f="4:5">4:5</button><button data-f="16:9">16:9</button>
+      </div>
+      <span class="spacer"></span>
+      <span class="mu small" id="fbNo" data-i="fbNo"></span>
+      <span class="fbsafe" id="safeCtl" data-it="safeTip" hidden>
+        <label class="sl"><span data-i="safeFor"></span>
+          <select id="safeSel" class="btn">
+            <option value="tikreels" data-i="spTikReels"></option><option value="tiktok">TikTok</option><option value="reels">Instagram Reels</option><option value="shorts">YouTube Shorts</option><option value="none" data-i="spNone"></option>
+          </select></label>
+        <label class="chk"><input type="checkbox" id="safeShow"> <span data-i="safeShow"></span></label>
+      </span>
+    </div>
     <div id="stageRow">
     <div id="stageWrap">
       <div id="stage">
@@ -103,11 +118,14 @@
           <div id="cap"></div>
           <div id="covers"></div>
           <div id="sceneUi" hidden><div id="snapV" hidden></div><div id="snapH" hidden></div></div>
-          <div id="guides" hidden>
-            <div style="top:65%;background:#ff0000cc"><span data-i="zoneReels"></span></div>
-            <div style="top:75%;background:#ffdc00cc"><span data-i="zoneTikTok"></span></div>
+          <div id="safeUi" hidden>
+            <div class="sb sbt"><span data-i="sfTop"></span></div>
+            <div class="sb sbl"></div>
+            <div class="sb sbr"><span data-i="sfRight"></span></div>
+            <div class="sb sbb"><span data-i="sfBottom"></span></div>
           </div>
-          <div id="subWrap"><div id="sub"></div></div>
+          <div id="subWrap"><div id="sub" data-it="subHint"></div><div id="subFx"><i data-c="nw"></i><i data-c="ne"></i><i data-c="se"></i><i data-c="sw"></i></div></div>
+          <div id="subGuide" hidden></div>
           <div id="drawBox" hidden></div>
         </div>
       </div>
@@ -123,8 +141,8 @@
       <button class="btn" id="btnRedo" title="Ctrl+Y" data-i="redo"></button>
     </div>
     <div class="tlwrap">
-      <div class="tllabels"><div class="lw" data-i="tlWave"></div><div class="lc" data-i="tlCaps"></div><div class="lv" data-i="tlCovers"></div><div class="lt" data-i="tlTexts"></div></div>
-      <div id="tl"><canvas id="wave"></canvas><div id="trimL" class="trimsh"></div><div id="trimR" class="trimsh"></div><div id="tlBlocks"></div><i id="hIn" class="thandle" title="I"></i><i id="hOut" class="thandle" title="O"></i><div id="tlHead"></div></div>
+      <div class="tllabels"><div class="lr"></div><div class="lw" data-i="tlWave"></div><div class="lc" data-i="tlCaps"></div><div class="lv" data-i="tlCovers"></div><div class="lt" data-i="tlTexts"></div></div>
+      <div id="tl"><canvas id="wave"></canvas><div id="trimL" class="trimsh" hidden></div><div id="trimR" class="trimsh" hidden></div><div id="ruler"></div><div id="tlBlocks"></div><div id="trimFrame" hidden></div><i id="hIn" class="thandle" data-it="hInTip"></i><i id="hOut" class="thandle" data-it="hOutTip"></i><div id="tlHead"></div><div id="tlTip" hidden></div></div>
     </div>
     <div class="ctrl" id="trimBar">
       <button class="mini" id="btnIn" data-i="trimIn"></button>
@@ -134,7 +152,6 @@
     </div>
     <div class="mu small" id="tlHint" data-i="tlHint"></div>
     <div class="ctrl">
-      <label style="margin:0;font-weight:400"><input type="checkbox" id="guideChk"> <span data-i="showZones"></span></label>
       <span class="spacer"></span>
       <button class="btn" id="btnFrame" data-i="frameCheck"></button>
       <button class="btn" id="btnClip" data-i="testClip"></button>
@@ -217,6 +234,12 @@
         <button class="mini" id="btnTrAll" data-i="retranslate"></button>
         <button class="mini" id="btnRestoreSrc" data-i="restoreSrc" hidden></button>
       </div>
+      <div class="grp syncgrp" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <span class="mu small" data-i="syncLbl"></span>
+        <button class="mini" id="btnSync" data-i="syncAuto" data-it="syncTip"></button>
+        <button class="mini" id="btnNudgeM" data-i="nudgeM"></button>
+        <button class="mini" id="btnNudgeP" data-i="nudgeP"></button>
+      </div>
       <div class="findbar">
         <input type="text" id="fFind" data-iph="findPh" autocomplete="off">
         <input type="text" id="fRepl" data-iph="replPh" autocomplete="off">
@@ -259,7 +282,8 @@
       <div class="sec"><h3 data-i="position"></h3><p data-i="positionD"></p>
         <div class="note" id="lockNote" hidden><span data-i="lockedIn"></span> <b id="lockName"></b>. <button class="mini" id="btnUnlock" data-i="unlock"></button></div>
         <div class="grp"><label><span data-i="distBottom"></span> <b id="lkBottomV"></b></label><input type="range" id="lkBottom" min="2" max="70" step="1">
-          <div class="mu small" data-i="distBottomD"></div></div></div>
+          <div class="mu small" data-i="distBottomD"></div>
+          <button class="mini" id="btnCapCenter" data-i="capCenter"></button></div></div>
       <div class="sec"><h3 data-i="animation"></h3><p data-i="animationD"></p>
         <div class="grp"><select id="lkAnim">
           <option value="none" data-i="anNone"></option><option value="fade" data-i="anFade"></option><option value="pop" data-i="anPop"></option>

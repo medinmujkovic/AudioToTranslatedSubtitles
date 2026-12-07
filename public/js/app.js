@@ -12,9 +12,10 @@ import * as K from "./clipper.js";
 import * as Cap from "./captions.js";
 import { peaks } from "./wave.js";
 import * as A from "./asr.js";
-import { drawFrame, cellRatio, rgba, coverVisible, captionZone, makeMeasure, PADX, PADY, RAD } from "./render.js";
+import { drawFrame, cellRatio, rgba, coverVisible, captionZone, captionXRange, makeMeasure, PADX, PADY, RAD } from "./render.js";
 import * as Sc from "./scene.js";
-import { googleTranslate, myMemoryTranslate, chain } from "./translate.js";
+import { googleTranslate, myMemoryTranslate, chain, withTimeout } from "./translate.js";
+import * as Sy from "./sync.js";
 
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
@@ -65,7 +66,7 @@ const tplLabel = n => (TPL_NAMES[n] ? TPL_NAMES[n][getUi() === "en" ? 1 : 0] : n
 function defaultStyle() {
   let st = {};
   try { st = JSON.parse(store.get("ss_style", "{}")); } catch (e) {}
-  delete st.anchor;
+  delete st.anchor; delete st.x;
   return Object.assign({}, BASE, PRESETS["Classic"], st);
 }
 
@@ -94,7 +95,7 @@ const S = {
   file: null, url: "", full: null, video: null, audio16: null, audioFor: "", view: "home", cands: [], carry: null,
   segs: [], cues: [], covers: [], sel: null, tab: "lines", newType: "solid", newColor: "#000000", imgFor: null, pvEnd: 0,
   style: defaultStyle(), srcLang: "", imgs: {}, down: {}, worker: null, abort: null, cancelled: false, busy: false, expCancel: false,
-  scene: null, trim: null, selText: null, exCaps: "with",
+  scene: null, trim: null, selText: null, exCaps: "with", safe: "tikreels",
 };
 window.__ss = S; // for tests
 
@@ -680,6 +681,7 @@ function loadEditor(info, fromRefresh) {
   S.style = defaultStyle();
   S.trim = { a: 0, b: info.dur }; S.selText = null; S.exCaps = "with";
   S.scene = rememberedScene(info);
+  S.safe = cleanSafe(SET.safe);
   vid.src = info.url; vid.load();
   showView("editor");
   $("#fileName").textContent = info.name + (info.windowed ? "   " + t("clipOf", fmtH(info.t0), fmtH(info.t0 + info.dur)) : "   (" + info.w + "x" + info.h + ", " + Math.round(info.dur) + " s)");
@@ -694,6 +696,7 @@ function loadEditor(info, fromRefresh) {
         for (const [id, url] of Object.entries(d.imgs || {})) loadImg(id, url);
         if (d.scene) S.scene = Sc.cleanScene(d.scene, info.w, info.h);
         if (d.trim) S.trim = cleanTrim(d.trim, info.dur);
+        if (d.safe) S.safe = cleanSafe(d.safe);
         restored = true;
       }
     }
@@ -705,30 +708,62 @@ function loadEditor(info, fromRefresh) {
   return restored;
 }
 
-const stateStr = () => JSON.stringify({ segs: S.segs, style: S.style, covers: S.covers, scene: S.scene, trim: S.trim });
+const stateStr = () => JSON.stringify({ segs: S.segs, style: S.style, covers: S.covers, scene: S.scene, trim: S.trim, safe: S.safe });
+// What differs between two history entries, in words (for the Undo/Redo labels).
+function histWhat(i, j) {
+  try {
+    const a = JSON.parse(HIST.stack[i]), b = JSON.parse(HIST.stack[j]), k = [];
+    for (const [key, name] of [["segs", "hsCaps"], ["style", "hsStyle"], ["covers", "hsCovers"], ["scene", "hsFrame"], ["safe", "hsFrame"], ["trim", "hsTrim"]]) {
+      const w = t(name);
+      if (JSON.stringify(a[key]) !== JSON.stringify(b[key]) && !k.includes(w)) k.push(w);
+    }
+    return k.join(", ") || t("hsChange");
+  } catch (e) { return t("hsChange"); }
+}
+function histUi() {
+  const u = $("#btnUndo"), r = $("#btnRedo"); if (!u || !r) return;
+  const canU = HIST.idx > 0, canR = HIST.idx < HIST.stack.length - 1;
+  u.disabled = !canU; r.disabled = !canR;
+  u.title = canU ? t("undoTip", histWhat(HIST.idx - 1, HIST.idx)) : t("nothingToUndo");
+  r.title = canR ? t("redoTip", histWhat(HIST.idx, HIST.idx + 1)) : t("nothingToRedo");
+}
 function snap() {
   if (!S.video) return;
   const s = stateStr(); if (HIST.stack[HIST.idx] === s) return;
   HIST.stack = HIST.stack.slice(0, HIST.idx + 1); HIST.stack.push(s);
   if (HIST.stack.length > 80) HIST.stack.shift();
-  HIST.idx = HIST.stack.length - 1;
+  HIST.idx = HIST.stack.length - 1; histUi();
 }
+// The state that results from a job (recognition, translation) becomes the starting point: Undo must not take the whole result away.
+function resetHist() { HIST.stack = [stateStr()]; HIST.idx = 0; histUi(); }
 function restoreHist(i) {
   HIST.idx = i; const d = JSON.parse(HIST.stack[i]);
   S.segs = d.segs; S.style = Object.assign({}, BASE, d.style); S.covers = d.covers || [];
   if (d.scene) S.scene = Sc.cleanScene(d.scene, S.video.w, S.video.h);
   if (d.trim) S.trim = cleanTrim(d.trim, S.video.dur);
+  S.safe = cleanSafe(d.safe);
   if (!S.covers.find(c => c.id === S.sel)) S.sel = null;
   syncLook(); renderRows(); renderCoverPanel(); renderFramePanel(); lastCv = ""; sceneChanged();
+  HIST.stack[i] = stateStr();                     // the entry is kept in the form the state has now, so the delayed save finds no difference and the Redo steps stay
+  histUi();
 }
-function undo() { clearTimeout(saveTimer); snap(); if (HIST.idx > 0) restoreHist(HIST.idx - 1); else toast(t("nothingToUndo")); }
-function redo() { if (HIST.idx < HIST.stack.length - 1) restoreHist(HIST.idx + 1); else toast(t("nothingToRedo")); }
+function undo() {
+  clearTimeout(saveTimer); snap();
+  if (HIST.idx <= 0) { toast(t("nothingToUndo"), 2500); return; }
+  const what = histWhat(HIST.idx - 1, HIST.idx); restoreHist(HIST.idx - 1); toast(t("undone", what), 2500);
+}
+function redo() {
+  clearTimeout(saveTimer); snap();
+  if (HIST.idx >= HIST.stack.length - 1) { toast(t("nothingToRedo"), 2500); return; }
+  const what = histWhat(HIST.idx, HIST.idx + 1); restoreHist(HIST.idx + 1); toast(t("redone", what), 2500);
+}
 $("#btnUndo").onclick = undo; $("#btnRedo").onclick = redo;
+window.__hist = HIST; // for tests
 
 function saveNow() {
   clearTimeout(saveTimer);
   if (!S.video) return;
-  store.set(projKey(), JSON.stringify({ segs: S.segs, style: S.style, covers: S.covers, srcLang: S.srcLang, tgt: S.tgtLang, imgs: S.imgData, scene: S.scene, trim: S.trim }));
+  store.set(projKey(), JSON.stringify({ segs: S.segs, style: S.style, covers: S.covers, srcLang: S.srcLang, tgt: S.tgtLang, imgs: S.imgData, scene: S.scene, trim: S.trim, safe: S.safe }));
   store.set("ss_style", JSON.stringify(S.style));
   rememberScene();
   S.carry = { name: S.video.name, covers: S.covers.filter(c => c.whole).map(c => ({ ...c })) };
@@ -745,6 +780,10 @@ const anchorObj = () => {
   const b = S.scene.box, fx = b.x - b.w / 2, fy = b.y - b.h / 2;
   return { x: fx + a.x * b.w, y: fy + a.y * b.h, w: a.w * b.w, h: a.h * b.h };
 };
+// The platform zone (TikTok, Reels, Shorts) of the 9:16 picture: the captions stay inside it, in the preview and in the export alike.
+const cleanSafe = Sc.cleanSafe;
+const safeZone = () => (S.video && S.scene ? Sc.safeFor(S.scene.format, S.safe) : null);
+const capStyle = () => { const z = safeZone(); return z ? { ...S.style, safe: z } : S.style; };
 const _mctx = document.createElement("canvas").getContext("2d");
 const cr = font => cellRatio(_mctx, font);
 function buildCues(forExport) {
@@ -752,7 +791,7 @@ function buildCues(forExport) {
   const ns = C.NO_SPACE.includes(S.tgtLang);
   // lines are wrapped to the width of the caption zone (the cover-up that holds the captions, or the band at the bottom) and never longer than the chosen number of characters
   const [cw, chh] = canvasDims();
-  const meas = makeMeasure(_mctx, cw, chh, S.style, anchorObj()), ch = Math.max(8, num(S.style.chars, 26));
+  const meas = makeMeasure(_mctx, cw, chh, capStyle(), anchorObj()), ch = Math.max(8, num(S.style.chars, 26));
   const width = s => Math.max(1000 * s.length / ch, meas(s));
   const cues = C.buildCues(S.segs, text => { const l = C.wrapLines(text, width, 1000, ns); return l.length ? l : [""]; }, { maxLines: 2, forExport });
   // Two captions must never be on screen at once: sort by start and cut each one where the next begins
@@ -836,7 +875,7 @@ function paintScene() {
   pvT = vid.currentTime; pvDirty = false;
 }
 function sceneState(captions) {
-  return { cues: captions ? buildCues(true) : [], style: S.style, covers: S.covers, imgs: S.imgs, anchor: anchorVid(), scene: S.scene,
+  return { cues: captions ? buildCues(true) : [], style: capStyle(), covers: S.covers, imgs: S.imgs, anchor: anchorVid(), scene: S.scene,
     src: { w: S.video.w, h: S.video.h }, hasVideo: S.video.hasVideo !== false, showCaptions: captions };
 }
 function applySceneStage() {
@@ -980,9 +1019,28 @@ function renderFramePanel() {
     set("txFrom", l.from == null ? 0 : l.from); set("txTo", l.to == null ? S.video.dur : l.to);
   }
   $("#scKeep").checked = !!SET.keepScene;
-  renderSceneTpl();
+  renderSceneTpl(); renderSafeUi();
 }
-$$("#fmtSeg button").forEach(b => b.onclick = () => { setScene(Sc.withFormat(S.scene, b.dataset.f, S.video.w, S.video.h)); snap(); });
+const pickFormat = f => { if (!S.video) return; setScene(Sc.withFormat(S.scene, f, S.video.w, S.video.h)); snap(); };
+$$("#fmtSeg button").forEach(b => b.onclick = () => pickFormat(b.dataset.f));
+$$("#fmtBarSeg button").forEach(b => b.onclick = () => pickFormat(b.dataset.f));
+// the zones of the apps on the 9:16 picture: drawn over the preview only, and the captions keep inside them (preview and export)
+function renderSafeUi() {
+  if (!S.video || !S.scene) return;
+  const z = safeZone(), vert = S.scene.format === "9:16", ui = $("#safeUi");
+  $$("#fmtBarSeg button").forEach(b => b.classList.toggle("on", b.dataset.f === S.scene.format));
+  $("#safeCtl").hidden = !vert; $("#fbNo").hidden = vert;
+  if (document.activeElement !== $("#safeSel")) $("#safeSel").value = S.safe;
+  $("#safeShow").checked = SET.safeShow !== false;
+  ui.hidden = !(z && SET.safeShow !== false);
+  if (z) {
+    const q = $("#safeUi"), st = (sel, o) => Object.assign(q.querySelector(sel).style, o), p = v => (v * 100) + "%";
+    st(".sbt", { height: p(z.t) }); st(".sbb", { height: p(z.b) });
+    st(".sbl", { width: p(z.l), top: p(z.t), bottom: p(z.b) }); st(".sbr", { width: p(z.r), top: p(z.t), bottom: p(z.b) });
+  }
+}
+$("#safeSel").onchange = e => { S.safe = cleanSafe(e.target.value); SET.safe = S.safe; saveSet(); renderSafeUi(); changed(); snap(); };
+$("#safeShow").onchange = e => { SET.safeShow = e.target.checked; saveSet(); renderSafeUi(); };
 $$("#bgSeg button").forEach(b => b.onclick = () => {
   if (b.dataset.b === "image" && !S.scene.bg.img) { S.imgFor = "bg"; $("#imgInput").click(); return; }
   setScene({ ...S.scene, bg: { ...S.scene.bg, type: b.dataset.b } }); snap();
@@ -1047,12 +1105,48 @@ $("#scSave").onclick = () => {
 
 /* ---------- trim: the part of the clip that is exported ---------- */
 const trimOn = () => !!(S.video && S.trim && (S.trim.a > 0.04 || S.trim.b < S.video.dur - 0.04));
+// Follows a drag until the button is let go. It also ends on pointercancel, on a move with no button pressed, when the window loses focus
+// and on Escape, so a handle or a block never keeps following the mouse after the drag.
+function trackPointer(move, end) {
+  let done = false;
+  const stop = ev => {
+    if (done) return; done = true;
+    window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", stop);
+    window.removeEventListener("pointercancel", stop); window.removeEventListener("blur", stop); window.removeEventListener("keydown", key, true);
+    if (end) end(ev);
+  };
+  const mv = ev => { if (ev.buttons === 0) stop(ev); else move(ev); };
+  const key = ev => { if (ev.key === "Escape") stop(ev); };
+  window.addEventListener("pointermove", mv); window.addEventListener("pointerup", stop);
+  window.addEventListener("pointercancel", stop); window.addEventListener("blur", stop); window.addEventListener("keydown", key, true);
+  return stop;
+}
+const rulerTime = x => Math.floor(x / 60) + ":" + String(Math.floor(x % 60)).padStart(2, "0");
+function renderRuler() {
+  const box = $("#ruler"); if (!box) return; box.innerHTML = "";
+  if (!S.video) return;
+  const D = S.video.dur, w = $("#tl").clientWidth; if (!(D > 0) || w < 60) return;
+  const step = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600].find(v => v / D * w >= 64) || 3600;
+  for (let x = 0; x < D; x += step) { const el = document.createElement("span"); el.className = "tk"; el.style.left = (x / D * 100) + "%"; el.textContent = rulerTime(x); box.appendChild(el); }
+}
+function tlTip(sec) {
+  const tip = $("#tlTip"); if (!tip) return;
+  if (sec == null) { tip.hidden = true; return; }
+  tip.hidden = false; tip.style.left = clamp(sec / S.video.dur * 100, 4, 96) + "%"; tip.textContent = fmt(sec);
+}
+// Everything on the timeline that shows the trim is drawn from S.trim here and nowhere else: the hatched dropped parts, the white frame, the handles and the sentence.
 function renderTrim() {
   if (!S.video || !S.trim) return;
-  const D = S.video.dur, a = S.trim.a / D * 100, b = S.trim.b / D * 100;
-  $("#trimL").style.width = a + "%"; $("#trimR").style.width = (100 - b) + "%";
+  const D = S.video.dur; if (!(D > 0) || !Number.isFinite(D)) return;
+  S.trim = cleanTrim(S.trim, D);                                   // always a valid range inside the clip
+  const a = S.trim.a / D * 100, b = S.trim.b / D * 100, on = trimOn();
+  const L = $("#trimL"), R = $("#trimR"), F = $("#trimFrame");
+  L.hidden = !(on && a > 0.05); R.hidden = !(on && b < 99.95); F.hidden = !on;      // the whole clip: nothing is drawn
+  L.style.width = a + "%"; R.style.width = (100 - b) + "%";
+  F.style.left = a + "%"; F.style.width = (b - a) + "%";
   $("#hIn").style.left = a + "%"; $("#hOut").style.left = b + "%";
-  $("#trimInfo").textContent = trimOn() ? t("trimInfo", fmt(S.trim.a), fmt(S.trim.b), fmtDur(S.trim.b - S.trim.a)) : t("trimAll", fmtDur(D));
+  $("#trimInfo").textContent = on ? t("trimInfo", fmt(S.trim.a), fmt(S.trim.b), fmtDur(S.trim.b - S.trim.a)) : t("trimAll", fmtDur(D));
+  $("#btnTrimReset").disabled = !on;
 }
 function setTrim(which) {
   if (!S.video || !S.trim) return;
@@ -1061,17 +1155,16 @@ function setTrim(which) {
   renderTrim(); changed(); snap();
 }
 function dragTrim(which) {
-  const r = $("#tl").getBoundingClientRect(), D = S.video.dur;
-  const move = ev => {
+  const r = $("#tl").getBoundingClientRect(), D = S.video.dur, h = $(which === "in" ? "#hIn" : "#hOut");
+  h.classList.add("drag");
+  trackPointer(ev => {
     const tm = clamp((ev.clientX - r.left) / r.width, 0, 1) * D;
     S.trim = cleanTrim(which === "in" ? { a: Math.min(tm, S.trim.b - 0.5), b: S.trim.b } : { a: S.trim.a, b: Math.max(tm, S.trim.a + 0.5) }, D);
-    seek(which === "in" ? S.trim.a : S.trim.b); renderTrim(); changed();
-  };
-  const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); snap(); };
-  window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+    seek(which === "in" ? S.trim.a : S.trim.b); renderTrim(); tlTip(which === "in" ? S.trim.a : S.trim.b); changed();
+  }, () => { h.classList.remove("drag"); tlTip(null); snap(); });
 }
 $("#btnIn").onclick = () => setTrim("in"); $("#btnOut").onclick = () => setTrim("out");
-$("#btnTrimReset").onclick = () => { if (!S.video) return; S.trim = { a: 0, b: S.video.dur }; renderTrim(); changed(); snap(); };
+$("#btnTrimReset").onclick = () => { if (!S.video || !trimOn()) return; S.trim = { a: 0, b: S.video.dur }; renderTrim(); changed(); snap(); };
 
 /* ---------- fixing the warnings of the caption list (rules and tests: captions.js autoFix) ---------- */
 $("#btnFix").onclick = () => {
@@ -1099,15 +1192,28 @@ const togglePlay = () => {
   if (!S.video) return;
   if (vid.paused) { if (ct() >= S.trim.b - 0.1 || ct() < S.trim.a - 0.02) seek(S.trim.a); vid.play().catch(() => {}); } else vid.pause();
 };
-const updPlay = () => { $("#play").textContent = t(vid.paused ? "play" : "pause"); };
+const updPlay = () => { $("#play").textContent = (vid.paused ? "\u25b6 " : "\u275a\u275a ") + t(vid.paused ? "play" : "pause"); };
 $("#play").onclick = togglePlay;
 vid.addEventListener("click", togglePlay);
 vid.addEventListener("play", updPlay); vid.addEventListener("pause", updPlay);
 $("#speed").onchange = e => { vid.playbackRate = num(e.target.value, 1); };
-$("#guideChk").onchange = e => { $("#guides").hidden = !e.target.checked; };
+// A text field keeps the keyboard until something else takes it. The timeline never takes focus (it handles the mouse itself), so a click anywhere
+// outside the fields lets go of the field: Ctrl+Z, I, O and the space bar then reach the editor.
+document.addEventListener("focusin", e => { const el = e.target; if (el && el.dataset && /^(textarea|input)$/i.test(el.tagName)) el.dataset.v0 = el.value; });
+document.addEventListener("pointerdown", e => {
+  const a = document.activeElement;
+  if (a && a !== e.target && /^(textarea|input)$/i.test(a.tagName) && !(e.target.closest && e.target.closest("textarea,input,select,label"))) a.blur();
+}, true);
 document.addEventListener("keydown", e => {
   const tag = (e.target.tagName || "").toLowerCase(), ty = e.target.type || "";
   const typing = tag === "textarea" || (tag === "input" && (ty === "text" || ty === "number" || ty === "password"));
+  const histKey = (e.ctrlKey || e.metaKey) && ["z", "y"].includes(e.key.toLowerCase());
+  // in a text field Ctrl+Z belongs to the field while it has typing to take back, otherwise to the editor
+  if (typing && histKey && S.video && S.view === "editor" && !S.busy && !document.querySelector(".overlay:not([hidden])") && e.target.value === e.target.dataset.v0) {
+    e.preventDefault(); e.target.blur();
+    if (e.key.toLowerCase() === "y" || e.shiftKey) redo(); else undo();
+    return;
+  }
   if (typing || !S.video || S.view !== "editor" || S.busy) return;
   if (e.code === "Space" && tag !== "select" && tag !== "button") { e.preventDefault(); togglePlay(); }
   else if (e.key === "Delete" && S.tab === "hide" && S.sel) deleteCover(S.sel);
@@ -1128,10 +1234,11 @@ function renderTimeline() {
   const box = $("#tlBlocks"); box.innerHTML = "";
   if (!S.video) return;
   const D = S.video.dur;
+  const edges = d => { const a = document.createElement("i"); a.className = "hl"; a.dataset.h = "s"; const b = document.createElement("i"); b.className = "hr"; b.dataset.h = "e"; d.append(a, b); };
   S.segs.forEach(g => {
     const s = num(g.s), e = num(g.e); if (e <= s) return;
     const d = document.createElement("div");
-    d.className = "tlb cap" + ((g.tr || "").trim() ? "" : " ghost") + (g === S.openSeg ? " sel" : "");
+    d.className = "tlb cap" + ((g.tr || "").trim() ? "" : " ghost") + (g.eng === "MyMemory" ? " weak" : "") + (g === S.openSeg ? " sel" : "");
     d.dataset.i = S.segs.indexOf(g);
     d.style.left = (s / D * 100) + "%"; d.style.width = Math.max((e - s) / D * 100, 0.3) + "%";
     d.title = g.tr || g.src || "";
@@ -1143,15 +1250,15 @@ function renderTimeline() {
     const s = c.whole ? 0 : num(c.from), e = c.whole ? D : num(c.to); if (e <= s) return;
     const d = document.createElement("div"); d.className = "tlb cov"; d.dataset.cov = c.id;
     d.style.left = (s / D * 100) + "%"; d.style.width = Math.max((e - s) / D * 100, 0.3) + "%";
-    d.title = t("tabCovers"); box.appendChild(d);
+    d.title = t("tabCovers"); edges(d); box.appendChild(d);
   });
   ((S.scene && S.scene.texts) || []).forEach(l => {
     const s = l.from == null ? 0 : l.from, e = l.to == null ? D : Math.min(l.to, D); if (e <= s) return;
     const d = document.createElement("div"); d.className = "tlb txt"; d.dataset.tx = l.id;
     d.style.left = (s / D * 100) + "%"; d.style.width = Math.max((e - s) / D * 100, 0.3) + "%";
-    d.title = l.text; box.appendChild(d);
+    d.title = l.text; edges(d); box.appendChild(d);
   });
-  renderTrim();
+  renderRuler(); renderTrim();
 }
 function dragCaption(e, blk) {
   const tl = $("#tl"), g = S.segs[+blk.dataset.i]; if (!g) return false;
@@ -1165,14 +1272,40 @@ function dragCaption(e, blk) {
     else { g.s = s0; g.e = e0; Cap.shift(g, (ev.clientX - x0) / r0.width * D, D); seek(num(g.s)); }
     changed();
   };
-  const up = () => {
-    window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
+  trackPointer(move, () => {
     if (!moved) { seek(clamp(at({ clientX: x0 }), 0, D)); switchTab("lines"); openRow(g, true); return; }
     const before = S.segs.slice(); S.segs.sort((a, b) => num(a.s) - num(b.s));
     if (S.segs.some((x, i) => x !== before[i])) renderRows();
     changed(); snap();
+  });
+  return true;
+}
+// A cover-up or a title on the timeline: drag the block to move it in time, drag an edge to change its start or end (a click selects it).
+function dragSpan(e, blk) {
+  const D = S.video.dur, isCov = !!blk.dataset.cov, id = blk.dataset.cov || blk.dataset.tx;
+  const obj = isCov ? S.covers.find(c => c.id === id) : S.scene.texts.find(l => l.id === id); if (!obj) return false;
+  const h = e.target.dataset && e.target.dataset.h, r0 = $("#tl").getBoundingClientRect(), x0 = e.clientX;
+  const s0 = isCov ? (obj.whole ? 0 : num(obj.from)) : (obj.from == null ? 0 : obj.from), e0 = isCov ? (obj.whole ? D : num(obj.to)) : (obj.to == null ? D : Math.min(obj.to, D));
+  let moved = false, cur = [s0, e0];
+  const set = (a, b) => {
+    a = Math.round(a * 10) / 10; b = Math.round(b * 10) / 10; cur = [a, b];
+    if (isCov) { obj.whole = false; obj.from = a; obj.to = b; renderTimeline(); renderCoverPanel(); lastCv = ""; if (obj.hold) { S.cues = buildCues(false); lastKey = "\u0000"; noAnim = true; } }
+    else editText(id, l => { l.from = a <= 0 ? null : a; l.to = b >= D ? null : b; }, true);
   };
-  window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+  const move = ev => {
+    if (!moved && Math.abs(ev.clientX - x0) < 4) return;
+    moved = true;
+    const dt = (ev.clientX - x0) / r0.width * D, MIN = 0.3;
+    if (h === "s") set(clamp(s0 + dt, 0, e0 - MIN), e0);
+    else if (h === "e") set(s0, clamp(e0 + dt, s0 + MIN, D));
+    else { const len = e0 - s0, a = clamp(s0 + dt, 0, D - len); set(a, a + len); }
+    seek(h === "e" ? cur[1] : cur[0]);
+    changed();
+  };
+  trackPointer(move, () => {
+    if (!moved) { seek(clamp((x0 - r0.left) / r0.width, 0, 1) * D); return; }
+    snap();
+  });
   return true;
 }
 $("#tl").addEventListener("pointerdown", e => {
@@ -1182,13 +1315,14 @@ $("#tl").addEventListener("pointerdown", e => {
   const blk = e.target.closest && e.target.closest(".tlb.cap");
   if (blk && !S.busy && dragCaption(e, blk)) return;
   const go = ev => { const r = tl.getBoundingClientRect(); seek(clamp((ev.clientX - r.left) / r.width, 0, 1) * S.video.dur); };
-  const cv = e.target.dataset && e.target.dataset.cov;
-  if (cv) { S.sel = cv; renderCoverPanel(); lastCv = ""; }
-  const tx = e.target.dataset && e.target.dataset.tx;
-  if (tx) { S.selText = tx; switchTab("frame"); }
+  const span = e.target.closest && e.target.closest(".tlb.cov, .tlb.txt");
+  if (span && !S.busy) {
+    if (span.dataset.cov) { S.sel = span.dataset.cov; renderCoverPanel(); lastCv = ""; }
+    if (span.dataset.tx) { S.selText = span.dataset.tx; switchTab("frame"); }
+    if (dragSpan(e, span)) return;
+  }
   go(e);
-  const up = () => { window.removeEventListener("pointermove", go); window.removeEventListener("pointerup", up); };
-  window.addEventListener("pointermove", go); window.addEventListener("pointerup", up);
+  trackPointer(go);
 });
 
 /* ---------- waveform on the timeline (drawn once the sound is decoded; never blocks anything) ---------- */
@@ -1215,7 +1349,7 @@ function ensureWave() {
     try { await getAudio(); drawWave(); } catch (e) { /* no waveform, the rest still works */ }
   }, 1200);
 }
-new ResizeObserver(() => drawWave()).observe($("#tl"));
+new ResizeObserver(() => { drawWave(); renderRuler(); }).observe($("#tl"));
 
 /* ---------- live caption preview (HTML, mirrors the export) ---------- */
 function ring(px, color) {
@@ -1256,7 +1390,7 @@ function showCue(cue, animate) {
     sub.style.borderRadius = (RAD * fs) + "px";
   } else { sub.style.background = "transparent"; sub.style.padding = "0"; sub.style.borderRadius = "0"; }
   // the same zone as in the export: the text block is centred in it, both ways
-  const z = captionZone(W, H, st, anchorObj());
+  const z = captionZone(W, H, capStyle(), anchorObj());
   wrap.style.left = z.cx + "px"; wrap.style.right = "auto"; wrap.style.width = "max-content"; wrap.style.bottom = "auto";
   wrap.style.top = (z.cy - num(c.raise) / 100 * H) + "px";
   wrap.style.transform = "translate(-50%,-50%)";
@@ -1280,14 +1414,46 @@ function showCue(cue, animate) {
   const kind = (st.box && (st.anim === "slide" || st.anim === "down")) ? "fade" : st.anim;
   if (animate) playAnim(sub, kind, H);
 }
-$("#sub").addEventListener("pointerdown", e => {
+// The captions on the picture work like any object in an editor: drag the text to move it (sideways and up or down, with a guide at
+// the middle), drag a corner to make the letters larger or smaller, double-click to put them back in the middle.
+const SIZE_MIN = 2, SIZE_MAX = 7;
+function capDefaultCx(W, H) { return captionZone(W, H, { ...capStyle(), x: undefined }, null).cx; }
+function capMoveTo(W, H, cx, bottom) {
+  const st = S.style, [lo, hi] = captionXRange(capStyle()), def = capDefaultCx(W, H);
+  const x = clamp(cx / W, lo, hi), onDef = Math.abs(x * W - def) <= W * 0.012;
+  if (onDef) delete st.x; else st.x = Math.round(x * 1000) / 1000;
+  st.bottom = Math.round(clamp(bottom, 2, 70));
+  $("#subGuide").hidden = !onDef; $("#subGuide").style.left = def + "px";
+  syncLook(); lastKey = "\u0000"; noAnim = true;
+}
+function capReset() {
+  delete S.style.x; S.style.bottom = BASE.bottom;
+  syncLook(); lastKey = "\u0000"; noAnim = true; changed(); snap();
+}
+$("#subWrap").addEventListener("pointerdown", e => {
+  const corner = e.target.dataset && e.target.dataset.c;
+  if (!corner && !e.target.closest("#sub")) return;
   e.preventDefault();
   if (anchorCover()) { toast(t("capsInCover")); return; }
-  const y0 = e.clientY, b0 = S.style.bottom, H = stage.clientHeight;
-  const move = ev => { S.style.bottom = Math.round(clamp(b0 - (ev.clientY - y0) / H * 100, 2, 70)); syncLook(); lastKey = "\u0000"; noAnim = true; };
-  const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); changed(); };
-  window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+  const wrap = $("#subWrap"), sub = $("#sub"), st = S.style, W = stage.clientWidth, H = stage.clientHeight;
+  const x0 = e.clientX, y0 = e.clientY; let moved = false;
+  const z0 = captionZone(W, H, capStyle(), null), b0 = st.bottom, size0 = num(st.size, 3.4);
+  const r = sub.getBoundingClientRect();
+  const ccx = r.left + r.width / 2, ccy = r.top + r.height / 2, d0 = Math.max(8, Math.hypot(x0 - ccx, y0 - ccy));
+  wrap.classList.add("drag");
+  const move = ev => {
+    if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return;
+    moved = true;
+    if (corner) { st.size = clamp(Math.round(size0 * Math.hypot(ev.clientX - ccx, ev.clientY - ccy) / d0 * 10) / 10, SIZE_MIN, SIZE_MAX); syncLook(); lastKey = "\u0000"; noAnim = true; }
+    else capMoveTo(W, H, z0.cx + (ev.clientX - x0), b0 - (ev.clientY - y0) / H * 100);
+  };
+  trackPointer(move, () => {
+    wrap.classList.remove("drag"); $("#subGuide").hidden = true;
+    if (moved) { changed(); snap(); }
+  });
 });
+$("#sub").addEventListener("dblclick", () => { if (!anchorCover()) capReset(); });
+$("#btnCapCenter").onclick = capReset;
 
 /* ---------- cover-ups ---------- */
 function renderCovers() {
@@ -1308,7 +1474,7 @@ function renderCovers() {
         d.style.backdropFilter = "blur(" + sig + "px)"; d.style.webkitBackdropFilter = "blur(" + sig + "px)";
       } else if (c.type === "image" && c.img && S.imgData[c.img]) { d.style.backgroundImage = "url(" + S.imgData[c.img] + ")"; d.style.backgroundSize = "100% 100%"; }
     }
-    if (c.id === S.sel && editing) { const hd = document.createElement("div"); hd.className = "hd"; d.appendChild(hd); }
+    if (c.id === S.sel && editing) ["nw", "ne", "se", "sw"].forEach(k => { const hd = document.createElement("div"); hd.className = "hd"; hd.dataset.c = k; d.appendChild(hd); });
     box.appendChild(d);
   });
 }
@@ -1317,12 +1483,17 @@ $("#covers").addEventListener("pointerdown", e => {
   e.preventDefault(); e.stopPropagation();
   const c = S.covers.find(x => x.id === el.dataset.id); if (!c) return;
   S.sel = c.id;
-  const r = $("#covers").getBoundingClientRect(), mode = e.target.classList.contains("hd") ? "size" : "move";
+  const r = $("#covers").getBoundingClientRect(), corner = e.target.classList.contains("hd") ? (e.target.dataset.c || "se") : "";
   const sx = e.clientX, sy = e.clientY, o = { x: c.x, y: c.y, w: c.w, h: c.h };
   const move = ev => {
     const dx = (ev.clientX - sx) / r.width, dy = (ev.clientY - sy) / r.height;
-    if (mode === "move") { c.x = clamp(o.x + dx, 0, 1 - c.w); c.y = clamp(o.y + dy, 0, 1 - c.h); }
-    else { c.w = clamp(o.w + dx, 0.02, 1 - c.x); c.h = clamp(o.h + dy, 0.02, 1 - c.y); }
+    if (!corner) { c.x = clamp(o.x + dx, 0, 1 - c.w); c.y = clamp(o.y + dy, 0, 1 - c.h); }
+    else {   // any of the four corners: the opposite corner stays where it is
+      let x1 = o.x, y1 = o.y, x2 = o.x + o.w, y2 = o.y + o.h;
+      if (corner.includes("w")) x1 = clamp(o.x + dx, 0, x2 - 0.02); else x2 = clamp(o.x + o.w + dx, x1 + 0.02, 1);
+      if (corner.includes("n")) y1 = clamp(o.y + dy, 0, y2 - 0.02); else y2 = clamp(o.y + o.h + dy, y1 + 0.02, 1);
+      c.x = x1; c.y = y1; c.w = x2 - x1; c.h = y2 - y1;
+    }
     renderCovers();
     if (c.hold) { S.cues = buildCues(false); lastKey = "\u0000"; noAnim = true; }
   };
@@ -1594,7 +1765,7 @@ function renderTpl() {
 }
 $("#btnSaveTpl").onclick = () => {
   const name = (prompt(t("tplNameQ")) || "").trim(); if (!name) return;
-  const tp = getTpls(); tp[name] = { ...S.style }; store.set("ss_tpl", JSON.stringify(tp)); renderTpl(); toast(t("tplSaved"));
+  const tp = getTpls(); const { x: _x, ...look } = S.style; tp[name] = look; store.set("ss_tpl", JSON.stringify(tp)); renderTpl(); toast(t("tplSaved"));
 };
 
 /* ---------- tabs ---------- */
@@ -1624,12 +1795,12 @@ function chromeEngine(src, tgt) {
       let tr = chromeTr[key];
       if (!tr) {
         const opts = { sourceLanguage: chromeCode(src), targetLanguage: chromeCode(tgt) };
-        const av = await self.Translator.availability(opts);
+        const av = await withTimeout(self.Translator.availability(opts), 6000, L("Chrome prevodilac ne odgovara", "Chrome translator does not answer"));
         if (av === "unavailable") throw new Error(L("jezik nije podržan", "language not supported"));
         if ((av === "downloadable" || av === "downloading") && !(navigator.userActivation && navigator.userActivation.isActive)) throw new Error("needClick");
-        tr = chromeTr[key] = await self.Translator.create(opts);
+        tr = chromeTr[key] = await withTimeout(self.Translator.create(opts), 30000, L("Chrome prevodilac ne odgovara", "Chrome translator does not answer"));
       }
-      return await tr.translate(text);
+      return await withTimeout(tr.translate(text), 20000, L("Chrome prevodilac ne odgovara", "Chrome translator does not answer"));
     },
   };
 }
@@ -1662,13 +1833,23 @@ async function translateAll(upd, p0, p1, notes) {
   const src = srcCode(), tgt = SET.tgt;
   S.tgtLang = tgt;
   if (src === tgt) { S.segs.forEach(g => { g.tr = g.src; }); notes.push(t("sameLang")); return; }
-  const ch = chain(engineList(src, tgt));
-  let failed = 0, last = "";
-  const safe = async x => {
-    try { return await ch.fn(x); }
-    catch (e) { if (e.message === "cancelled") throw e; failed++; last = e.message; return ""; }
+  // Round 0 and 1 use the good engines only (Google, Chrome, Gemini); a group that still fails after a pause goes to MyMemory in round 2.
+  // MyMemory is a translation memory with a daily limit and is clearly weaker, so what it translates is marked (seg.eng) and the person is told.
+  const all = engineList(src, tgt), weak = all.find(e => e.name === "MyMemory");
+  const ch = chain(all.filter(e => e !== weak)), chW = weak ? chain([weak]) : null;
+  let last = "";
+  const safe = async (x, k, round) => {
+    try { return { text: await ch.fn(x), eng: "" }; }
+    catch (e) {
+      if (e.message === "cancelled") throw e;
+      last = e.message;
+      if (round >= 2 && chW) { try { return { text: await chW.fn(x), eng: "MyMemory" }; } catch (e2) { if (e2.message === "cancelled") throw e2; last = e2.message; } }
+      return "";
+    }
   };
-  await C.translateSegs(S.segs, src, tgt, safe, f => upd(t("translating"), p0 + (p1 - p0) * f), { concurrency: SET.engine === "gemini" ? 2 : 4, shouldStop: () => S.cancelled });
+  await C.translateSegs(S.segs, src, tgt, safe, f => upd(t("translating"), p0 + (p1 - p0) * f), { concurrency: 2, shouldStop: () => S.cancelled, rounds: 3, delay: 4000 });
+  const weakN = S.segs.filter(g => g.eng === "MyMemory").length;
+  if (weakN) notes.push(t("trWeak", weakN));
   const withSrc = S.segs.filter(g => (g.src || "").trim());
   const empty = withSrc.filter(g => !(g.tr || "").trim()).length;
   if (withSrc.length && empty === withSrc.length) {
@@ -1676,6 +1857,7 @@ async function translateAll(upd, p0, p1, notes) {
     showTrNote(t("trFailed", why), "err"); notes.push(t("trFailed", why));
   } else {
     if (empty) { const m = t("trPartial", empty); showTrNote(m, "warn"); notes.push(m); }
+    else if (weakN) showTrNote(t("trWeak", weakN), "warn");
     else showTrNote("");
     const used = ch.used();
     if (used.length) notes.push(t("trUsed", used.join(", ")));
@@ -1717,11 +1899,39 @@ $("#btnRestoreSrc").onclick = () => {
   renderRows(); changed(); snap(); saveNow();
 };
 
+/* ---------- sync with the sound (rules and tests: sync.js) ---------- */
+function syncNote(r) {
+  if (!r.ok) return t(r.reason === "lowCover" ? "syncLow" : "syncNoMask");
+  if (!r.shift && !r.snapped) return t("syncNone");
+  return t("syncDone", (r.shift >= 0 ? "+" : "") + r.shift.toFixed(2).replace(".", ","), r.snapped);
+}
+$("#btnSync").onclick = async () => {
+  if (!S.video || !S.segs.length) { toast(t("fixNone")); return; }
+  try {
+    toast(t("readingAudio"), 2500);
+    const full = await getAudio(); const v = S.video;
+    const audio = sliceAudio(full, v.t0, v.t0 + v.dur);
+    clearTimeout(saveTimer); snap();
+    const r = Sy.alignToAudio(S.segs, audio);
+    if (r.ok && (r.shift || r.snapped)) { C.retimeSegs(S.segs, v.dur); S.openSeg = null; renderRows(); changed(); snap(); }
+    toast(syncNote(r), 9000);
+  } catch (e) { reportError(e); }
+};
+const nudgeAll = d => {
+  if (!S.video || !S.segs.length) return;
+  clearTimeout(saveTimer); snap();
+  const dur = S.video.dur;
+  const ds = d < 0 ? Math.max(d, -Math.min(...S.segs.map(g => num(g.s)))) : d;     // nothing goes before zero
+  for (const g of S.segs) { g.s = C.round2(num(g.s) + ds); g.e = Math.min(dur, C.round2(num(g.e) + ds)); if (g.e <= g.s) g.s = Math.max(0, g.e - 0.05); }
+  renderRows(); changed(); snap(); toast(t("nudged", (d > 0 ? "+" : "") + String(d).replace(".", ",")), 2500);
+};
+$("#btnNudgeM").onclick = () => nudgeAll(-0.1); $("#btnNudgeP").onclick = () => nudgeAll(0.1);
+
 /* ---------- running the pipeline ---------- */
 async function runPipeline(steps) {
   const v = S.video; if (!v) return;
   vid.pause();
-  const notes = [];
+  const notes = [], hadCaps = S.segs.length > 0;
   try {
     await runJob(t("working"), async upd => {
       setStep(3);
@@ -1734,7 +1944,11 @@ async function runPipeline(steps) {
           ? { words: K.unpackWords(pre.words, v.t0), lang: pre.lang || SET.lang, engine: pre.engine || "local" }
           : await listen(audio, SET.lang, upd, 0.08, SET.fixText && SET.gkey ? 0.64 : 0.7);
         S.srcLang = r.lang; S.tgtLang = SET.tgt;
-        S.segs = C.retimeSegs(C.wordsToSegs(r.words, r.lang), v.dur);
+        S.segs = C.wordsToSegs(r.words, r.lang);
+        // the times of the words are put over the real speech first (before the short captions are stretched to a readable length)
+        const al = SET.syncAudio === false ? null : Sy.alignToAudio(S.segs, audio);
+        S.segs = C.retimeSegs(S.segs, v.dur);
+        if (al) notes.push(syncNote(al));
         notes.push(t("langUsed", langName(r.lang)) + " " + t("engineUsed", r.engine === "local" ? t("engLocal", S.device === "webgpu" ? "GPU" : "CPU") : REMOTE[r.engine].name));
         if (!S.segs.length) { notes.push(t("noSpeech")); return; }
         if (SET.fixText && SET.gkey) await fixTexts(upd, 0.66, 0.72, notes);
@@ -1744,7 +1958,9 @@ async function runPipeline(steps) {
       if (steps.includes("translate") && S.segs.length) await translateAll(upd, steps.includes("transcribe") ? 0.72 : 0.05, 0.96, notes);
     });
   } catch (e) { reportError(e); }
-  renderRows(); changed(); snap(); saveNow(); switchTab("lines");
+  renderRows(); changed();
+  if (!hadCaps && S.segs.length) resetHist(); else snap();   // the first result is the starting point; a repeated run can still be undone
+  saveNow(); switchTab("lines");
   setStep(viewStep()); ensureWave();
   if (notes.length) toast(notes.join(" "), 9000);
 }

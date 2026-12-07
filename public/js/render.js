@@ -68,11 +68,26 @@ export function karaokeStarts(lines) {
 // Without a cover-up it is a band of 88% of the width at the chosen distance from the bottom, as high as two lines.
 // With a cover-up that holds the captions it is exactly that cover-up. anchor = {x, y, w, h} (centre and size, as fractions).
 export const ZONE_W = 0.88;
+export const MIN_ZONE_W = 0.24;
+// The left and right edge (fractions of the width) between which the caption zone may lie: the picture without its margins, or the platform zone.
+const zoneEdges = st => (st.safe ? [st.safe.l, 1 - st.safe.r] : [(1 - ZONE_W) / 2, 1 - (1 - ZONE_W) / 2]);
+// The range of st.x (centre of the zone, fraction of the width): the zone never gets narrower than MIN_ZONE_W of the picture.
+export function captionXRange(st) { const [l, r] = zoneEdges(st); return [l + MIN_ZONE_W / 2, r - MIN_ZONE_W / 2]; }
 export function captionZone(W, H, st, anchor) {
   const fs = Math.max(10, Math.round(H * num(st.size, 3.4) / 100));
   if (anchor && anchor.w > 0) return { cx: anchor.x * W, cy: anchor.y * H, w: anchor.w * W, h: anchor.h * H, fs };
-  const h = 2 * fs + 2 * PADY * fs;
-  return { cx: W / 2, cy: H - H * num(st.bottom, 24) / 100 - h / 2, w: W * ZONE_W, h, fs };
+  const h = 2 * fs + 2 * PADY * fs, sz = st.safe;
+  let z;
+  if (sz) {   // a platform zone: the band lies between the app's side buttons and above its bottom texts
+    const bottom = Math.max(H * num(st.bottom, 24) / 100, H * sz.b + fs * 0.3);
+    z = { cx: W * (sz.l + (1 - sz.l - sz.r) / 2), cy: H - bottom - h / 2, w: W * (1 - sz.l - sz.r), h, fs };
+  } else z = { cx: W / 2, cy: H - H * num(st.bottom, 24) / 100 - h / 2, w: W * ZONE_W, h, fs };
+  // st.x: the person moved the captions sideways. The zone follows, and gets narrower so that it stays inside the picture (or the platform zone).
+  if (typeof st.x === "number" && Number.isFinite(st.x)) {
+    const [l, r] = zoneEdges(st), [lo, hi] = captionXRange(st), x = clamp(st.x, lo, hi);
+    z.cx = x * W; z.w = Math.min(z.w, 2 * W * Math.min(x - l, r - x));
+  }
+  return z;
 }
 // Returns a function that gives the width of a text line as a share (0..1000) of the room inside the zone, so that lines are wrapped to fit it.
 export function makeMeasure(ctx, W, H, st, anchor) {

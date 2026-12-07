@@ -52,6 +52,22 @@ export function cleanText(r) {
   };
 }
 
+/* ---------- platform zones (9:16) ----------
+   The apps draw their own buttons and texts over the video. These are the shares of the picture to keep clear: top, bottom, left, right.
+   Meta publishes 14% at the top, 35% at the bottom and 6% at the sides for Reels ads (the strictest case). TikTok and YouTube do not publish
+   exact numbers for ordinary posts, so those two are rounded values from the common creator guides (about 220/480/60/140 px for TikTok and
+   144/470/40/178 px for Shorts on 1080x1920). They are a guide, not a promise: the apps change their screens, look at the real app before posting. */
+export const SAFE = {
+  tikreels: { t: 0.14, b: 0.35, l: 0.06, r: 0.13 },
+  tiktok: { t: 0.11, b: 0.25, l: 0.055, r: 0.13 },
+  reels: { t: 0.14, b: 0.35, l: 0.06, r: 0.11 },
+  shorts: { t: 0.08, b: 0.25, l: 0.04, r: 0.16 },
+};
+export const SAFE_IDS = ["tikreels", "tiktok", "reels", "shorts", "none"];
+export const cleanSafe = k => (SAFE_IDS.includes(k) ? k : "tikreels");
+// the zone for a format, or null when it does not apply (only the 9:16 picture has the apps' buttons on it)
+export const safeFor = (format, key) => (format === "9:16" && SAFE[key] ? SAFE[key] : null);
+
 /* ---------- canvas size ---------- */
 export function canvasAspect(format, srcW, srcH) {
   const f = FORMATS[format];
