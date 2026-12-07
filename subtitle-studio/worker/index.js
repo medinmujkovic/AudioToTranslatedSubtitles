@@ -13,7 +13,7 @@ const LIMIT_RE = /neuron|quota|allocation|limit|429/i;
 
 const json = (obj, status = 200, headers = {}) => new Response(JSON.stringify(obj), {
   status,
-  headers: { ...headers, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+  headers: { ...headers, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
 });
 const fail = (status, message) => json({ error: { message } }, status);
 

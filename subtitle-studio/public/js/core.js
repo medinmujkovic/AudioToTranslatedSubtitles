@@ -179,29 +179,45 @@ export function splitBack(src, idxs, target, durs = null, ns = false) {
   return out;
 }
 
-// Translates with any function that takes an array of group texts and returns an array of translations.
-// Fills seg.tr for every caption. Reports progress through onProgress(0..1).
-export async function translateSegs(segs, srcLang, tgtLang, translateFn, onProgress = () => {}, { concurrency = 1, shouldStop = () => false } = {}) {
+// Translates with any function that takes the text of one group and returns the translation (a string, or {text, eng} to name the engine that did it).
+// Fills seg.tr for every caption (and seg.eng when the engine is named). Reports progress through onProgress(0..1).
+// A group that comes back empty is tried again in up to rounds - 1 more rounds, after `delay` ms each; translateFn(text, k, round) can use other engines in later rounds.
+const sleepMs = ms => new Promise(r => setTimeout(r, ms));
+const resText = r => String((r && typeof r === "object" ? r.text : r) || "").trim();
+export async function translateSegs(segs, srcLang, tgtLang, translateFn, onProgress = () => {}, { concurrency = 1, shouldStop = () => false, rounds = 1, delay = 0 } = {}) {
   const texts = segs.map(g => String(g.src || ""));
   const groups = makeGroups(texts);
   const nsSrc = NO_SPACE.includes(srcLang), nsTgt = NO_SPACE.includes(tgtLang);
   const joined = groups.map(g => join(g.map(i => texts[i].trim()), nsSrc));
   const durs = segs.map(g => num(g.e) - num(g.s));
-  const results = new Array(joined.length);
-  let next = 0, done = 0;
-  const worker = async () => {
-    while (next < joined.length) {
-      if (shouldStop()) throw new Error("cancelled");
-      const k = next++;
-      results[k] = await translateFn(joined[k], k);
-      onProgress(++done / joined.length);
-    }
+  const results = new Array(joined.length).fill("");
+  let done = 0;
+  const pass = async (list, round, conc) => {
+    let next = 0;
+    const worker = async () => {
+      while (next < list.length) {
+        if (shouldStop()) throw new Error("cancelled");
+        const k = list[next++];
+        results[k] = await translateFn(joined[k], k, round);
+        if (round === 0) onProgress(++done / joined.length);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(conc, list.length)) }, worker));
   };
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, joined.length)) }, worker));
-  segs.forEach(g => { g.tr = ""; });
+  await pass(joined.map((_, k) => k), 0, concurrency);
+  for (let round = 1; round < rounds; round++) {
+    const todo = joined.map((_, k) => k).filter(k => !resText(results[k]));
+    if (!todo.length) break;
+    if (delay) await sleepMs(delay);
+    if (shouldStop()) throw new Error("cancelled");
+    await pass(todo, round, 1);
+  }
+  onProgress(1);
+  segs.forEach(g => { g.tr = ""; delete g.eng; });
   groups.forEach((g, k) => {
-    const parts = splitBack(texts, g, results[k], durs, nsTgt);
-    for (const i of g) segs[i].tr = parts[i] || "";
+    const parts = splitBack(texts, g, resText(results[k]), durs, nsTgt);
+    const eng = results[k] && typeof results[k] === "object" ? results[k].eng : "";
+    for (const i of g) { segs[i].tr = parts[i] || ""; if (eng && segs[i].tr) segs[i].eng = eng; }
   });
   return segs;
 }

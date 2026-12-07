@@ -1,0 +1,123 @@
+// Small pure helpers for the caption list: reading speed warnings, fixing them (timing only, never text),
+// find and replace, nudging, cutting to a time range.
+// No DOM here, so that tests can run them in Node.
+
+export const CPS_MAX = 20;      // characters per second above which a caption is hard to read
+export const MIN_SHOW = 0.7;    // seconds, a caption with text that is shown for less is too short
+
+const plain = s => String(s || "").replace(/\s+/g, " ").trim();
+
+export function cps(seg) {
+  const len = plain(seg.tr).length, d = Number(seg.e) - Number(seg.s);
+  if (!len) return 0;
+  return d > 0 ? len / d : Infinity;
+}
+
+// One list of warning codes for every caption: "empty", "fast", "short", "overlap".
+export function warnings(segs, opts = {}) {
+  const max = opts.cps || CPS_MAX, minShow = opts.minShow || MIN_SHOW;
+  const order = segs.map((g, i) => i).sort((a, b) => Number(segs[a].s) - Number(segs[b].s));
+  const next = new Map();
+  order.forEach((idx, k) => next.set(idx, k + 1 < order.length ? segs[order[k + 1]] : null));
+  const anyText = segs.some(g => plain(g.tr));
+  return segs.map((g, i) => {
+    const w = [], len = plain(g.tr).length, d = Number(g.e) - Number(g.s);
+    if (!len) { if (anyText) w.push("empty"); return w; }
+    if (cps(g) > max) w.push("fast");
+    if (d < minShow) w.push("short");
+    const n = next.get(i);
+    if (n && Number(g.e) > Number(n.s) + 0.01) w.push("overlap");
+    return w;
+  });
+}
+
+const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export function countMatches(segs, query, fields = ["tr"], matchCase = false) {
+  const q = String(query || ""); if (!q) return 0;
+  const re = new RegExp(esc(q), matchCase ? "g" : "gi");
+  let n = 0;
+  for (const g of segs) for (const f of fields) { const m = String(g[f] || "").match(re); if (m) n += m.length; }
+  return n;
+}
+
+// Replaces in place, returns how many replacements were made.
+export function replaceAll(segs, query, repl, fields = ["tr"], matchCase = false) {
+  const q = String(query || ""); if (!q) return 0;
+  const re = new RegExp(esc(q), matchCase ? "g" : "gi");
+  const r = String(repl == null ? "" : repl);
+  let n = 0;
+  for (const g of segs) for (const f of fields) {
+    const old = String(g[f] || "");
+    const next = old.replace(re, () => { n++; return r; });
+    if (next !== old) g[f] = next;
+  }
+  return n;
+}
+
+// Moves one caption by `d` seconds, keeping its length and staying inside 0..total.
+export function shift(seg, d, total) {
+  const len = Number(seg.e) - Number(seg.s);
+  let s = Number(seg.s) + d;
+  s = Math.min(Math.max(0, s), Math.max(0, total - len));
+  seg.s = +s.toFixed(3); seg.e = +(s + len).toFixed(3);
+  return seg;
+}
+
+// Moves one edge. `edge` is "s" or "e". The caption keeps at least `minLen` seconds.
+export function moveEdge(seg, edge, to, total, minLen = 0.2) {
+  if (edge === "s") seg.s = +Math.min(Math.max(0, to), Number(seg.e) - minLen).toFixed(3);
+  else seg.e = +Math.max(Math.min(total, to), Number(seg.s) + minLen).toFixed(3);
+  return seg;
+}
+
+// Fixes what can be fixed without touching the words: overlaps, too short and too fast captions.
+// Never changes the text, never moves a caption's start later than it was, never makes two captions overlap.
+// Returns a NEW list (sorted by start) and a summary; the input is left as it was, so the caller can show it and undo.
+//   - overlap: the earlier caption ends where the next one begins (if it would become shorter than `minLen`, the next one starts later instead)
+//   - short / fast: the caption is stretched into the free time after it, then into the free time before it
+//   - what a stretch cannot solve (no free time around) stays as it is and is counted in `left`
+export function autoFix(segs, total, opts = {}) {
+  const max = opts.cps || CPS_MAX, minShow = opts.minShow || MIN_SHOW, minLen = opts.minLen || 0.3, gap = opts.gap == null ? 0.04 : opts.gap;
+  const end = Number.isFinite(total) && total > 0 ? total : Infinity;
+  const out = segs.map(g => ({ ...g, s: Number(g.s), e: Number(g.e) })).sort((a, b) => a.s - b.s);
+  const fixed = { overlap: 0, short: 0, fast: 0 };
+  // 1) overlaps
+  for (let i = 0; i + 1 < out.length; i++) {
+    const a = out[i], b = out[i + 1];
+    if (a.e <= b.s + 0.01) continue;
+    if (b.s - a.s >= minLen) a.e = +b.s.toFixed(3);
+    else { b.s = +Math.min(a.e, b.e - 0.1).toFixed(3); a.e = +Math.min(a.e, b.s).toFixed(3); }
+    fixed.overlap++;
+  }
+  // 2) too short and too fast: wanted length grows until both rules are met
+  for (let i = 0; i < out.length; i++) {
+    const g = out[i], len = plain(g.tr).length;
+    if (!len) continue;
+    const need = Math.max(minShow, len / max), have = g.e - g.s;
+    if (have + 1e-9 >= need) continue;
+    const wasShort = have < minShow, wasFast = len / Math.max(have, 1e-9) > max;
+    const nextS = i + 1 < out.length ? out[i + 1].s - gap : end, prevE = i > 0 ? out[i - 1].e + gap : 0;
+    const after = Math.max(0, Math.min(nextS, end) - g.e);
+    g.e = +(g.e + Math.min(after, need - have)).toFixed(3);
+    let now = g.e - g.s;
+    if (now + 1e-9 < need) {
+      const before = Math.max(0, g.s - prevE);
+      g.s = +(g.s - Math.min(before, need - now)).toFixed(3);
+      now = g.e - g.s;
+    }
+    if (now > have + 1e-9) { if (wasShort) fixed.short++; if (wasFast) fixed.fast++; }
+  }
+  const left = warnings(out, { cps: max, minShow }).filter(w => w.some(x => x !== "empty")).length;
+  return { segs: out, fixed, total: fixed.overlap + fixed.short + fixed.fast, left };
+}
+
+// Captions as they will be in a clip that is cut to [a, b] seconds: shifted so that `a` becomes 0, cut at both ends, empty ones dropped.
+export function cutRange(items, a, b) {
+  const out = [];
+  for (const c of items) {
+    const s = Math.max(Number(c.s), a), e = Math.min(Number(c.e), b);
+    if (e - s > 0.04) out.push({ ...c, s: +(s - a).toFixed(3), e: +(e - a).toFixed(3) });
+  }
+  return out;
+}

@@ -8,6 +8,64 @@
 4. Neobavezno: Gemini ispravlja tekst, a odbacuje prepravke koji se previše razlikuju od originala (`applyFixes`, prag 0,55).
 5. Prevod (`translate.js`), uređivanje, izvoz (`render.js`).
 
+## Okvir i izvoz (verzija 17)
+
+Slika koju vidiš i izvoziš sastavljena je u `scene.js` (čiste funkcije, bez DOM-a, pokrivene testom `tests/test_scene.mjs`):
+
+```
+platno (format)  =  pozadina  +  video okvir (pomaknut, kadriran, zaobljen)  +  tekstovi  (+ titlovi, crta ih render.js)
+```
+
+* Svi položaji su razlomci platna, pa scena izgleda isto u 480p, 720p i 1080p. Formati: original, 9:16 (1080x1920), 1:1, 4:5, 16:9.
+* "Original" s zadanim okvirom je **identitetna scena**: izvoz je tada tačno kao prije (stari put crtanja u `render.js`). Zato stari tokovi i testovi rade nepromijenjeni.
+* Sadržaj videa uvijek prekriva okvir. Povećanje (zoom) i pomak određuju koji dio se vidi. Ugao okvira čuva oblik, stranica kadrira (`resizeBox`).
+* `cleanScene` provjerava svaki ulaz koji ne dolazi iz koda (spremljeni projekti, predlošci): boje samo `#rgb` ili `#rrggbb`, naziv fonta samo bezopasni znakovi, najviše 12 tekstova po 300 znakova.
+* Pregled u načinu scene crta `paintScene` na `#pvc`, a ručke i vodilice su sloj `#sceneUi`. Titlovi u pregledu ostaju HTML sloj preko slike, a pri izvozu ih crta `render.js` (`mapAnchor` preslikava položaj titla s videa na platno).
+* **Skraćivanje**: `S.trim = {a, b}` u sekundama klipa. Izvoz uzima raspon `od = pomak klipa + a`, trajanje `b - a`. Vremena titlova se ne mijenjaju, a SRT se reže funkcijom `cutRange`.
+* **Spremanje**: projekt se pamti po nazivu, trajanju i početku klipa (`projKey`), uključujući scenu i skraćivanje. Predlošci okvira (najviše 8, slika do 900000 znakova) i "pamti okvir" imaju svoje ključeve.
+* **Ključevi** mogu ostati samo u `sessionStorage` (`SET.noKeep`). Adrese ASR i HF Workera prolaze `okHost` (https, ili http samo za localhost).
+
+## Povlačenje, poništavanje i zone (verzija 18)
+
+* **Povijest** (`HIST = {stack, idx}` u `app.js`): svaki korak je tekstualni snimak stanja (`stateStr`: titlovi, stil, zaklone, scena, skraćivanje, zona). Prvi snimak je stanje poslije prvog prepoznavanja, pa Poništi nikad ne briše sve titlove. Odgođeno spremanje (500 ms) ne dira korake za Vrati. Ctrl+Z u tekstualnom polju pripada polju dok ono ima šta poništiti, a inače uređivaču.
+* **Skraćivanje** se crta samo iz `renderTrim()` (osjenčeni dijelovi, okvir, ručke, tekst). Za cijeli klip se ništa ne crta. Povlačenje ide kroz `trackPointer`, koji prati miš na prozoru i prekida se na Escape, gubitak fokusa i `pointercancel`.
+* **Titlovi na slici**: `style.x` je položaj sredine zone (razlomak širine), `style.bottom` razmak od dna, `style.size` veličina slova. `render.js: captionZone` je jedino mjesto gdje se to računa, pregled i izvoz ga dijele. Pomaknuta zona se sužava da ostane unutar slike (ili unutar zone aplikacije), najmanje na 24 posto širine (`captionXRange`). Bez `x` ponašanje je kao prije. Položaj pripada projektu, ne zadanom stilu ni predlošku. Test: `tests/test_scene.mjs`.
+* **Zone aplikacija** (`scene.js: SAFE`, `safeFor`): udjeli slike koje treba ostaviti slobodnim (gore, dolje, desno). Meta za oglase objavljuje 14, 35 i 6 posto, vrijednosti za TikTok i Shorts su zaokružene iz uputstava za autore i označene kao približne. Titlovi se drže unutar zone (`style.safe`).
+* **Blokovi na vremenskoj liniji**: titlovi (`captions.js: shift, moveEdge`), zaklone i naslovi (`dragSpan` u `app.js`) imaju isti model: povuci blok da ga pomjeriš (trajanje ostaje), povuci rub da promijeniš početak ili kraj (najmanje 0,3 s), klik bez pomaka samo označi i pomjeri pokazivač.
+* **Sinkronizacija** (`sync.js`): omotač jačine zvuka, maska govora s histerezom, traženje jednog zajedničkog pomaka (najviše 1,5 s) pa pomjeranje granica na početke i krajeve govora. Primjenjuje se prije `retimeSegs` i samo kad je dobit jasna (`minGain`, `minCover`). Pokriveno sintetičkim zvukom u `tests/test_sync.mjs`. Nije provjereno na stvarnom govoru.
+* **Prevod** (`core.js: translateSegs`): rečenice se prevode u grupama i dijele natrag razmjerno (`splitBack`), neuspjeli dijelovi se ponavljaju u više krugova s pauzom, a slabiji motor (MyMemory) tek u drugom krugu. Titlovi prevedeni slabijim motorom dobiju oznaku (`seg.eng`) i upozorenje.
+
+## Sigurnost
+
+| Mjera | Gdje | Provjera |
+|---|---|---|
+| Politika sadržaja (CSP), `nosniff`, zabrana okvira, `Referrer-Policy`, `Permissions-Policy` | `public/_headers` | UI test pokreće cijeli tok pod tom politikom i traži nula povreda |
+| `nosniff` na odgovorima Workera | `worker/index.js` | `tests/test_worker.mjs` |
+| Tekst korisnika samo kao `textContent` | `app.js` | UI test s HTML sadržajem u naslovu |
+| Provjera spremljenih scena i predložaka | `scene.js` | `tests/test_scene.mjs` |
+| Ključ u zaglavlju (`x-goog-api-key`), ne u adresi | `app.js` | UI test |
+| Zabrana nesigurnih adresa servera | `okHost` | UI test |
+
+Nije provjereno: ponašanje politike sa stvarnim `cdn.jsdelivr.net`, Hugging Faceom i Groqom (testovi koriste lažne odgovore u istoj domeni), te da li Cloudflare Workers Builds na tvom računu primjenjuje `_headers` (po dokumentaciji treba, ali se potvrđuje otvaranjem stranice i pregledom zaglavlja u alatima preglednika).
+
+## Uređivanje (verzija 16)
+
+* Lista titlova prikazuje jedan red po titlu (vrijeme, tekst, upozorenja). Klik otvara uređivač tog reda, a otvoren je samo jedan odjednom.
+* `captions.js` su čiste funkcije bez DOM-a: `warnings` (prazan titl, više od 20 znakova u sekundi, kraće od 0,7 s, preklapanje sa sljedećim), `autoFix` (preklapanje rješava skraćivanjem ranijeg titla, prekratke i prebrze širi u slobodno vrijeme, tekst nikad ne dira), `countMatches` i `replaceAll` (doslovno traženje, bez regularnih izraza), `shift` i `moveEdge` (povlačenje bloka i ruba na vremenskoj liniji, Alt+strelice).
+* `wave.js` računa najjači uzorak po stupcu za valni oblik. Zvuk se dekodira jednom (`getAudio` dijeli isti poziv između prepoznavanja i valnog oblika), a za datoteke veće od 300 MB valni oblik se preskače.
+* Prag od 20 znakova u sekundi je izbor autora aplikacije, ne standard. Mijenja se u `captions.js` (`CPS_MAX`).
+
+## Pametno klipovanje
+
+1. `finder.js` pronalazi kandidate samo po jačini zvuka (bez razumijevanja sadržaja), počevši i završavajući na pauzama.
+2. `clipper.windows` odredi koliko se granica svakog klipa smije pomjeriti (najviše 8 s, a između susjednih klipova najviše pola razmaka), da se klipovi nikad ne preklope.
+3. Govor se prepoznaje samo u tim dijelovima zvuka (cijeli video se ne šalje). Za 5 klipova od po 45 do 150 s to je oko 5 do 14 minuta zvuka (uz rezervu od po 8 s sa svake strane), a na Cloudflareu oko 2 do 6 posto dnevne količine, računato po 46,63 neurona za minutu zvuka.
+4. `clipper.snapClip` pomjera početak i kraj na najbliži početak i kraj rečenice (interpunkcija ili pauza od sekunde i više). Ako bi klip postao prekratak ili predug, ostaje original.
+5. Ako postoji Gemini ključ, jedan upit daje ocjenu od 1 do 10 i naslov za svaki klip. Tekstovi su u upitu samo podaci, a odgovor se čita samo kao brojevi i kratak naslov bez oznaka. Redoslijed ide po ocjeni, a bez ključa po zvuku.
+6. Prepoznate riječi se pamte uz klip (u pregledniku), pa otvaranje klipa ne troši prepoznavanje ponovo.
+
+Klipovi bez ijedne prepoznate riječi izostavljaju se iz spiska.
+
 ## Motori za prepoznavanje
 
 | Motor | Gdje radi | Dijelovi | Napomena |

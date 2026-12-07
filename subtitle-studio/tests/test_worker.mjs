@@ -21,6 +21,7 @@ ok("health", r.status === 200 && j.ok && j.hasAI === true);
 r = await worker.fetch(req("/api/health"), { ASSETS: env.ASSETS }); j = await r.json(); ok("health without the binding", j.ok && j.hasAI === false);
 r = await worker.fetch(req("/api/asr"), env); j = await r.json(); ok("GET on /api/asr is a health check", j.ok && j.hasAI === true);
 ok("JSON content type", (await worker.fetch(req("/api/health"), env)).headers.get("Content-Type").includes("application/json"));
+ok("answers cannot be sniffed as another type", (await worker.fetch(req("/api/health"), env)).headers.get("X-Content-Type-Options") === "nosniff");
 
 // the page files go to the assets
 r = await worker.fetch(req("/index.html"), env); ok("page files go to assets", (await r.text()) === "asset /index.html");

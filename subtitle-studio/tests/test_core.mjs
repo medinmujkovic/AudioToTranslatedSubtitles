@@ -90,4 +90,41 @@ console.log(fails ? "FAILED " + fails : "ALL PASSED", `(${F.cases.length} timing
   ok("prompt without terms has no list", !C.fixPrompt(["a"], "en").includes("Names and terms"));
   ok("numbered reply read back", JSON.stringify(C.parseNumbered("1| a\n2| b")) === JSON.stringify({ 1: "a", 2: "b" }));
 }
+// translation: a group that fails is tried again in later rounds, the engine that did it is named, an engine that fails rests and comes back
+{
+  const T = await import("../public/js/translate.js");
+  const mk = () => [{ s: 0, e: 2, src: "Dobar dan." }, { s: 2, e: 4, src: "Danas govorimo o znanju." }, { s: 4, e: 6, src: "Hvala." }];
+  // 1. group 1 fails in round 0 and 1, then the backup answers in round 2 and is named
+  let calls = [];
+  let segs = mk();
+  await C.translateSegs(segs, "bs", "en", async (x, k, round) => { calls.push([k, round]); if (k === 1 && round < 2) return ""; return round === 2 ? { text: "WEAK " + x, eng: "MyMemory" } : { text: "OK " + x, eng: "" }; }, () => {}, { concurrency: 2, rounds: 3, delay: 1 });
+  ok("retry: every caption has a translation", segs.every(g => g.tr), JSON.stringify(segs));
+  ok("retry: only the failed group is tried again", calls.filter(c => c[1] > 0).every(c => c[0] === 1) && calls.filter(c => c[1] > 0).length === 2, JSON.stringify(calls));
+  ok("retry: the weak engine is named only where it was used", segs[1].eng === "MyMemory" && !segs[0].eng && !segs[2].eng, JSON.stringify(segs));
+  // 2. nothing fails: one round, plain strings still work
+  calls = []; segs = mk();
+  await C.translateSegs(segs, "bs", "en", async (x, k, round) => { calls.push(round); return "T " + x; }, () => {}, { rounds: 3, delay: 1 });
+  ok("plain strings work and no extra rounds", calls.every(r => r === 0) && segs.every(g => g.tr.startsWith("T ")), JSON.stringify(calls));
+  // 3. all fail: captions stay empty, no crash
+  segs = mk();
+  await C.translateSegs(segs, "bs", "en", async () => "", () => {}, { rounds: 2, delay: 1 });
+  ok("all fail: empty, no crash", segs.every(g => g.tr === ""));
+  // 4. cancelled in a later round
+  let stop = false, threw = false;
+  try { await C.translateSegs(mk(), "bs", "en", async (x, k, r) => { if (r === 0) stop = true; return ""; }, () => {}, { rounds: 3, delay: 1, shouldStop: () => stop }); } catch (e) { threw = e.message === "cancelled"; }
+  ok("cancel is honoured between rounds", threw);
+  // 5. chain: an engine that fails three times rests, the next one answers, and it is tried again after the pause
+  let aCalls = 0, aWorks = false;
+  const ch = T.chain([{ name: "A", run: async x => { aCalls++; if (!aWorks) throw new Error("boom"); return "A:" + x; } }, { name: "B", run: async x => "B:" + x }]);
+  const r1 = [await ch.fn("1"), await ch.fn("2"), await ch.fn("3"), await ch.fn("4")];
+  ok("chain: backup answers while A fails", r1.every(x => x.startsWith("B:")), JSON.stringify(r1));
+  ok("chain: A rests after three failures (not asked a fourth time)", aCalls === 3, String(aCalls));
+  aWorks = true; await new Promise(r => setTimeout(r, T.COOLDOWN_MS + 150));
+  ok("chain: A is back after the pause", (await ch.fn("5")) === "A:5");
+  // 6. timeout
+  let to = "";
+  try { await T.withTimeout(new Promise(() => {}), 30, "too slow"); } catch (e) { to = e.message; }
+  ok("withTimeout gives up", to === "too slow");
+  ok("withTimeout passes the result", (await T.withTimeout(Promise.resolve(7), 50)) === 7);
+}
 process.exit(fails ? 1 : 0);

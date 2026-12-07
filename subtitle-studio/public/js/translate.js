@@ -52,13 +52,15 @@ export async function mapLimit(items, limit, fn, onDone = () => {}, shouldStop =
   return out;
 }
 
-// Builds fn(text) that tries the engines in order. An engine that fails three times in a row is skipped from then on.
-// engines: [{name, run(text), }]. Returns {fn, errors()}.
+// Builds fn(text) that tries the engines in order. An engine that fails three times in a row rests for a few seconds (not for good: a limit of the
+// service passes), and the next engine takes over meanwhile.
+// engines: [{name, run(text), }]. Returns {fn, errors, used}.
+export const COOLDOWN_MS = 3500;
 export function chain(engines) {
-  const st = engines.map(e => ({ ...e, fails: 0, off: false, last: "" }));
+  const st = engines.map(e => ({ ...e, fails: 0, until: 0, last: "" }));
   const fn = async text => {
     for (const e of st) {
-      if (e.off) continue;
+      if (Date.now() < e.until) continue;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const r = await e.run(text);
@@ -70,9 +72,15 @@ export function chain(engines) {
           if (err.status === 429 || err.status === 503) await sleep(900 * (attempt + 1)); else break;
         }
       }
-      if (++e.fails >= 3) e.off = true;
+      if (++e.fails >= 3) { e.until = Date.now() + COOLDOWN_MS; e.fails = 2; }   // the next failure rests it again
     }
-    throw new Error(st.map(e => `${e.name}: ${e.last || "isključeno"}`).join("; "));
+    throw new Error(st.map(e => `${e.name}: ${e.last || "pauza"}`).join("; "));
   };
   return { fn, errors: () => st.filter(e => e.last).map(e => `${e.name}: ${e.last}`), used: () => st.filter(e => e.used).map(e => e.name) };
+}
+
+// A promise that gives up after ms (the Chrome translator can wait for ever for a language pack).
+export function withTimeout(p, ms, what = "timeout") {
+  let timer;
+  return Promise.race([p, new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(what)), ms); })]).finally(() => clearTimeout(timer));
 }
