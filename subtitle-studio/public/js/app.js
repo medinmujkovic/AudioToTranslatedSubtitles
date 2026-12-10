@@ -651,15 +651,15 @@ $("#mOpen").onclick = () => {
   if (e <= s + 1) { toast(t("endAfterStart")); return; }
   openClip(s, e);
 };
-const CLIP_ROOM = 30;   // seconds of the recording around a clip that its edges can be dragged into
 function openClip(s, e) {
   const full = S.full;
   s = clamp(s, 0, Math.max(full.full - 1, 0)); e = clamp(e, s + 1, full.full);
   if (e - s > 300 && !confirm(t("longRangeQ", fmtH(e - s)))) return;
   $("#pvid").pause();
-  // the clip opens with room before and after it, so that its edges can be dragged into the rest of the recording
-  const off = Math.max(0, s - CLIP_ROOM), end = Math.min(full.full, e + CLIP_ROOM);
+  // the clip opens inside the whole recording: its part is marked, and its edges can be dragged anywhere in the recording
+  const off = 0, end = full.full;
   const restored = loadEditor({ ...full, t0: off, off, dur: end - off, windowed: true, clipS: s, clipE: e }, false);
+  requestAnimationFrame(() => requestAnimationFrame(zoomToTrim));
   // a clip from smart clipping already has its words: the captions appear at once (translation as set), nothing is recognized again
   if (!restored && S.preWords && SET.auto) return runPipeline(pipeSteps());
 }
@@ -698,7 +698,7 @@ function loadEditor(info, fromRefresh) {
   S.scene = rememberedScene(info);
   S.safe = cleanSafe(SET.safe);
   vid.src = info.url; vid.load();
-  showView("editor");
+  showView("editor"); requestAnimationFrame(() => setTlZoom(1));
   $("#fileName").textContent = info.name + (info.windowed ? "   " + t("clipOf", fmtH(info.clipS != null ? info.clipS : info.t0), fmtH(info.clipE != null ? info.clipE : info.t0 + info.dur)) : "   (" + info.w + "x" + info.h + ", " + Math.round(info.dur) + " s)");
   let restored = false;
   try {
@@ -850,7 +850,7 @@ function fit() {
   renderSceneUi();
 }
 new ResizeObserver(fit).observe($("#stageWrap"));
-vid.addEventListener("loadedmetadata", () => { fit(); if (S.video && S.video.off > 0) seek(0); });
+vid.addEventListener("loadedmetadata", () => { fit(); if (S.video && (S.video.off > 0 || (S.trim && S.trim.a > 0 && S.video.windowed))) seek(S.trim && S.video.windowed ? S.trim.a : 0); });
 /* ---------- scene: format, background, video box, texts (the model and its rules are in scene.js) ---------- */
 const sceneActive = () => !!(S.video && S.scene && !Sc.isIdentity(S.scene));
 const sceneAr = () => (S.scene ? Sc.canvasAspect(S.scene.format, S.video.w, S.video.h) : S.video.w / S.video.h);
@@ -1179,13 +1179,22 @@ function setTrim(which) {
   renderTrim(); changed(); snap(); extendHeard();
 }
 function dragTrim(which) {
-  const r = $("#tl").getBoundingClientRect(), D = S.video.dur, h = $(which === "in" ? "#hIn" : "#hOut");
+  const D = S.video.dur, h = $(which === "in" ? "#hIn" : "#hOut"), box = $("#tlScroll"), before = { ...S.trim };
   h.classList.add("drag");
   trackPointer(ev => {
+    // near the edge of the visible timeline it scrolls by itself, so the edge can be dragged anywhere in the recording
+    const vb = box.getBoundingClientRect(), edge = 40;
+    if (ev.clientX > vb.right - edge) box.scrollLeft += Math.min(60, (ev.clientX - (vb.right - edge)) * 1.5);
+    else if (ev.clientX < vb.left + edge) box.scrollLeft -= Math.min(60, ((vb.left + edge) - ev.clientX) * 1.5);
+    const r = $("#tl").getBoundingClientRect();
     const tm = clamp((ev.clientX - r.left) / r.width, 0, 1) * D;
     S.trim = cleanTrim(which === "in" ? { a: Math.min(tm, S.trim.b - 0.5), b: S.trim.b } : { a: S.trim.a, b: Math.max(tm, S.trim.a + 0.5) }, D);
     seek(which === "in" ? S.trim.a : S.trim.b); renderTrim(); tlTip(which === "in" ? S.trim.a : S.trim.b); changed();
-  }, () => { h.classList.remove("drag"); tlTip(null); snap(); extendHeard(); });
+  }, ev => {
+    h.classList.remove("drag"); tlTip(null);
+    if (ev && ev.key === "Escape") { S.trim = before; renderTrim(); changed(); return; }      // Escape takes the drag back
+    snap(); extendHeard();
+  });
 }
 $("#btnIn").onclick = () => setTrim("in"); $("#btnOut").onclick = () => setTrim("out");
 $("#btnTrimReset").onclick = () => { if (!S.video || !trimOn()) return; S.trim = S.video.clipS != null ? cleanTrim({ a: S.video.clipS - S.video.off, b: S.video.clipE - S.video.off }, S.video.dur) : { a: 0, b: S.video.dur }; renderTrim(); changed(); snap(); };
@@ -2601,14 +2610,25 @@ renderSnapBtn();
 
 // Timeline zoom: the timeline gets wider inside its scroll box; Ctrl + wheel zooms around the mouse.
 let tlZ = 1;
+// the longer the recording, the further the timeline can be zoomed in (about 15 s across the whole width at most)
+const tlZoomMax = () => Math.max(8, S.video ? S.video.dur / 15 : 8);
 function setTlZoom(z, atX) {
   const box = $("#tlScroll"), tl = $("#tl"), old = tlZ;
-  tlZ = clamp(+z || 1, 1, 8); $("#tlZoom").value = tlZ;
+  $("#tlZoom").max = tlZoomMax(); $("#tlZoom").step = "any";
+  tlZ = clamp(+z || 1, 1, tlZoomMax()); $("#tlZoom").value = tlZ;
   const ref = atX == null ? box.clientWidth / 2 : atX, frac = (box.scrollLeft + ref) / Math.max(1, tl.clientWidth);
   tl.style.width = (tlZ * 100) + "%";
   if (tlZ !== old) { box.scrollLeft = frac * tl.clientWidth - ref; drawWave(); }
 }
 $("#tlZoom").oninput = e => setTlZoom(e.target.value);
+// A clip opens zoomed in on its own part (the rest of the recording is to the left and right, ready to drag into).
+function zoomToTrim() {
+  if (!S.video || !S.trim || S.view !== "editor") return;
+  const D = S.video.dur, len = Math.max(1, S.trim.b - S.trim.a);
+  setTlZoom(D / (len * 1.35));
+  const box = $("#tlScroll"), tl = $("#tl");
+  box.scrollLeft = ((S.trim.a + S.trim.b) / 2) / D * tl.clientWidth - box.clientWidth / 2;
+}
 $("#tlZoomIn").onclick = () => setTlZoom(tlZ * 1.5);
 $("#tlZoomOut").onclick = () => setTlZoom(tlZ / 1.5);
 $("#tlScroll").addEventListener("wheel", e => {
