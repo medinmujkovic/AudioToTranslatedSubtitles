@@ -309,9 +309,8 @@ const D = {
   smartFindD: ["Prepozna govor samo u najboljim kandidatima i pomakne granice na početak i kraj rečenice. Ne treba ključ. Uz Gemini ključ klipove još ocijeni i imenuje po temama. Troši dio dnevne količine prepoznavanja.", "Recognises speech only in the best candidates and moves the borders to the start and end of a sentence. No key needed. With a Gemini key the clips are also rated and named by topic. Uses part of the daily recognition allowance."],
   // v16: step bar, engine card, editor
   step1: ["Otvori", "Open"],
-  step2: ["Okvir", "Frame"],
-  step3: ["Titlovi", "Captions"],
-  step4: ["Izvezi", "Export"],
+  step2: ["Uredi", "Edit"],
+  step3: ["Izvezi", "Export"],
   engTitleAuto: ["Prepoznavanje govora: automatski", "Speech recognition: automatic"],
   engTitleManual: ["Prepoznavanje govora: ručni izbor, {0}", "Speech recognition: manual choice, {0}"],
   engSub: ["Aplikacija sama bira najbrži dostupan način, a ako jedan zakaže, prelazi na sljedeći. Izbor se mijenja u Postavkama.", "The app picks the fastest way that works and moves on to the next if one fails. Change this in Settings."],
@@ -325,7 +324,7 @@ const D = {
   pillGemOff: ["Gemini nije uključen", "Gemini is off"],
   quickTitle: ["Stilovi jednim klikom", "Styles in one click"],
   quickNote: ["Fino podešavanje je u kartici Stil.", "Fine tuning is in the Style tab."],
-  tlWave: ["Zvuk", "Sound"],
+  tlWave: ["Video", "Video"],
   tlHint: ["Klik na blok ga označi. Svaki blok (titl, zaklona, naslov) povuci da ga pomjeriš, a rub da mu promijeniš početak ili kraj. Bijele ručke na ivicama skraćuju video (tipke I i O postavljaju početak i kraj).", "A click selects a block. Drag any block (caption, cover-up, title) to move it, and its edge to change its start or end. The white handles at the edges trim the video (keys I and O set the start and end)."],
   findPh: ["Pronađi tekst", "Find text"],
   replPh: ["Zamijeni s", "Replace with"],
@@ -442,6 +441,51 @@ const D = {
   hInTip: ["Povuci: početak izvoza (tipka I)", "Drag: where the export starts (key I)"],
   hOutTip: ["Povuci: kraj izvoza (tipka O)", "Drag: where the export ends (key O)"],
   trimReset: ["Cijeli klip", "Whole clip"],
+  undoIc: ["Poništi (Ctrl+Z)", "Undo (Ctrl+Z)"],
+  redoIc: ["Ponovi (Ctrl+Y)", "Redo (Ctrl+Y)"],
+  exportBtn: ["Izvezi", "Export"],
+  tabText: ["Tekst", "Text"],
+  tabVideo: ["Video", "Video"],
+  tabFx: ["Efekti", "Effects"],
+  tabBg: ["Pozadina", "Background"],
+  videoDesc: ["Format slike, položaj i veličina videa, predlošci za serijal.", "Picture format, position and size of the video, templates for a series."],
+  textPanelD: ["Naslovi i natpisi na slici. Povuci ih mišem, desni klik za meni.", "Titles and labels on the picture. Drag them with the mouse, right-click for the menu."],
+  bgPanelD: ["Šta se vidi iza videa kad format nije isti kao snimak.", "What shows behind the video when the format differs from the recording."],
+  bgDropT: ["Spusti sliku ili video ovdje", "Drop a picture or video here"],
+  bgDropD: ["ili klikni za odabir. Video se vrti u krug, bez zvuka.", "or click to choose. A video loops, without sound."],
+  fxDesc: ["Boja slike, lagani pokret kamere i animacija titlova. Vidi se u pregledu i u izvozu.", "Picture colour, a slight camera move and caption animation. Shown in the preview and in the export."],
+  fxFilter: ["Filter boje", "Colour filter"],
+  fxStrengthL: ["Jačina", "Strength"],
+  fxMove: ["Pokret kamere", "Camera move"],
+  fxMoveD: ["Video se kroz klip polako približava ili udaljava, da slika ne bude ukočena.", "The video slowly zooms in or out through the clip, so the picture is not static."],
+  kbNone: ["Bez", "None"],
+  kbIn: ["Približi", "Zoom in"],
+  kbOut: ["Udalji", "Zoom out"],
+  fxCapAnim: ["Animacija titlova", "Caption animation"],
+  fxCapAnimD: ["Kako se svaki titl pojavi. Vrijedi za sve titlove.", "How each caption appears. Applies to all captions."],
+  splitTip: ["Podijeli označeni titl na kursoru (S)", "Split the selected caption at the playhead (S)"],
+  delTip: ["Obriši označeno (Delete)", "Delete the selection (Delete)"],
+  dupTip: ["Dupliraj označeno (Ctrl+D)", "Duplicate the selection (Ctrl+D)"],
+  snapTip: ["Lijepljenje uz kursor i susjedne blokove", "Snap to the playhead and to neighbouring blocks"],
+  zoomIn: ["Uvećaj vremensku liniju (Ctrl+točkić)", "Zoom the timeline in (Ctrl+wheel)"],
+  zoomOut: ["Umanji vremensku liniju", "Zoom the timeline out"],
+  nothingSel: ["Prvo označi titl, tekst ili zaklonu.", "Select a caption, text or cover-up first."],
+  fltNone: ["Bez", "None"], fltBright: ["Svjetlije", "Brighter"], fltVivid: ["Živo", "Vivid"], fltWarm: ["Toplo", "Warm"], fltCool: ["Hladno", "Cool"], fltBw: ["Crno-bijelo", "Black and white"], fltFilm: ["Film", "Film"], fltFade: ["Izblijedjelo", "Faded"],
+  anType: ["Kucanje", "Typewriter"],
+  cmEdit: ["Uredi tekst", "Edit text"], cmSplit: ["Podijeli na kursoru", "Split at the playhead"], cmDup: ["Dupliraj", "Duplicate"], cmDel: ["Obriši", "Delete"],
+  cmMergeNext: ["Spoji sa sljedećim", "Merge with the next"], cmStyle: ["Stil titlova", "Caption style"], cmAnim: ["Animacija", "Animation"], cmCenter: ["Vrati na sredinu", "Back to the middle"],
+  cmBgReplace: ["Zamijeni slikom ili videom", "Replace with a picture or video"], cmBgBlur: ["Zamućeni isti video", "The same video, blurred"], cmBgColor: ["Jednobojna", "Plain colour"], cmBgRemove: ["Ukloni pozadinu", "Remove the background"],
+  cmVideoFit: ["Cijeli video vidljiv", "Whole video visible"], cmVideoFill: ["Ispuni okvir", "Fill the frame"], cmFx: ["Filteri i efekti", "Filters and effects"],
+  cmAddText: ["Dodaj tekst ovdje", "Add text here"], cmAddCap: ["Dodaj titl na kursoru", "Add a caption at the playhead"],
+  bgClipName: ["video: {0}", "video: {0}"],
+  bgClipLost: ["Video za pozadinu se ne čuva u pregledniku. Spusti ga ponovo.", "The background video is not kept in the browser. Drop it again."],
+  bgSet: ["Pozadina zamijenjena.", "Background replaced."],
+  bgVideoClip: ["Drugi video", "Other video"],
+  cap1: ["Titl", "Caption"],
+  notMedia: ["To nije slika ni video.", "That is not a picture or a video."],
+  extendHearing: ["Prepoznajem dodani dio klipa", "Recognizing the added part of the clip"],
+  extendDone: ["Dodano {0} titlova za produženi dio.", "Added {0} captions for the longer part."],
+  extendNone: ["U dodanom dijelu nema govora.", "There is no speech in the added part."],
   trimInfo: ["Izvozi se samo dio: od {0} do {1} ({2}). Ostalo se odbacuje.", "Only a part is exported: from {0} to {1} ({2}). The rest is dropped."],
   trimAll: ["Izvozi se cijeli klip ({0})", "The whole clip is exported ({0})"],
   fixWarn: ["Popravi upozorenja", "Fix warnings"],
@@ -483,6 +527,16 @@ KORACI (traka na vrhu pokazuje gdje si)
 3. Titlovi. Provjeri tekst, vrijeme i upozorenja o brzini čitanja. "Popravi upozorenja" mijenja samo vremena (preklapanja, prekratke i prebrze titlove), nikad tekst. Sve se može poništiti (Ctrl+Z).
 4. Izvezi. Biraš uz titlove, bez titlova (samo slika) ili samo SRT datoteku. MP4 se pravi u pregledniku, kadar po kadar, pa duži klip može potrajati. Ostavi tab otvoren.
 
+EKRAN ZA UREĐIVANJE
+Lijevo je traka s ikonicama: Titlovi, Stil, Tekst, Video, Efekti, Pozadina i Zaklone. Desno se otvara samo ono što izabereš. Gore su tri koraka: Otvori, Uredi, Izvezi. Svaka ikonica ima opis kad pređeš mišem preko nje.
+Desni klik na titl, tekst, sliku ili blok na vremenskoj liniji otvara meni s radnjama za taj dio. Prečice: razmak pusti, S podijeli titl na kursoru, Delete obriši označeno, Ctrl+D dupliraj, Ctrl+Z poništi, Ctrl+točkić uveća vremensku liniju. Magnet (ikonica potkovice) lijepi rubove uz kursor i susjedne blokove.
+
+EFEKTI I POZADINA
+U Efektima biraš filter boje i njegovu jačinu, lagani pokret kamere (približi ili udalji kroz klip) i animaciju titlova, među njima i kucanje slovo po slovo. Pozadinu mijenjaš tako što na sliku ili u panel Pozadina spustiš sliku ili video. Video u pozadini se vrti u krug bez zvuka i ne čuva se u pregledniku, pa ga poslije ponovnog otvaranja treba spustiti opet.
+
+DUŽI KLIP OD PRONAĐENOG
+Klip iz "Pronađi klipove" se otvara s 30 sekundi snimka prije i poslije. Povuci bijelu ručku kraja ili početka u isprugani dio i klip postane duži. Dodani dio se sam prepozna i prevede, a titlovi koje si već uredio ostaju kako jesu.
+
 POVLAČENJE (isto kao u drugim alatima za video)
 Sve se radi mišem. Titlovi na slici: povuci tekst da ga pomjeriš u svim smjerovima (vodilica pokaže sredinu), uglovi mijenjaju veličinu slova, dvaput klikni da se vrate na sredinu. Zaklone: povuci ih na slici, uglovi mijenjaju veličinu. Na vremenskoj liniji svaki blok (titl, zaklona, naslov) povlačiš da ga pomjeriš u vremenu, a rubove da mu promijeniš početak i kraj. Ako rub titla povučeš preko susjednog titla, susjedni se skrati, a ako ga potpuno prekriješ, tekstovi se spoje u jedan (tokom povlačenja prekriveni titl je prugast, Ctrl+Z vraća, Esc odustaje). Cijeli titl ne možeš povući preko drugog, staje uz njega. Klik na prazno mjesto pomjera pokazivač. Razmak pokreće i zaustavlja video, Delete briše označenu zaklonu ili naslov, Ctrl+Z poništava, Ctrl+Y vraća.
 
@@ -517,6 +571,16 @@ STEPS (the bar at the top shows where you are)
 2. Frame. Choose the format (original, 9:16, 1:1, 4:5, 16:9) and the background (a colour or your own picture), and place the video with the mouse: drag it to move it, corners resize it, sides crop it. Add titles with the button, drag them where they belong and pick an animation. Save the frame as a template, or switch on "Remember the frame for the next clip".
 3. Captions. Check the text, the timing and the reading speed warnings. "Fix warnings" changes timing only (overlaps, captions that are too short or too fast), never the text. Everything can be undone (Ctrl+Z).
 4. Export. Choose with captions, without captions (picture only) or just an SRT file. The MP4 is made in the browser, frame by frame, so a longer clip can take a while. Keep the tab open.
+
+THE EDITING SCREEN
+On the left is a bar of icons: Captions, Style, Text, Video, Effects, Background and Cover-ups. On the right only what you chose opens. At the top are three steps: Open, Edit, Export. Every icon has a description when the mouse is over it.
+A right-click on a caption, a text, the picture or a block on the timeline opens a menu with the actions for it. Shortcuts: Space plays, S splits the caption at the playhead, Delete removes the selection, Ctrl+D duplicates, Ctrl+Z undoes, Ctrl+wheel zooms the timeline. The magnet (horseshoe icon) sticks edges to the playhead and to neighbouring blocks.
+
+EFFECTS AND BACKGROUND
+In Effects you choose a colour filter and its strength, a slight camera move (zoom in or out through the clip) and the caption animation, typing letter by letter among them. To change the background, drop a picture or a video on the picture or in the Background panel. A background video loops without sound and is not kept in the browser, so after opening the project again it has to be dropped again.
+
+A CLIP LONGER THAN THE ONE FOUND
+A clip from "Find clips" opens with 30 seconds of the recording before and after it. Drag the white end or start handle into the striped part and the clip gets longer. The added part is recognized and translated by itself, and the captions you already edited stay as they are.
 
 DRAGGING (the same as in other video tools)
 Everything is done with the mouse. Captions on the picture: drag the text to move it in any direction (a guide shows the middle), the corners change the letter size, double-click puts them back in the middle. Cover-ups: drag them on the picture, the corners resize them. On the timeline every block (caption, cover-up, title) is dragged to move it in time, and its edges change its start and end. If you drag the edge of a caption over the next one, the next one is cut back, and if you cover it completely the texts are joined into one (while dragging the covered caption is striped, Ctrl+Z undoes, Esc cancels). A whole caption cannot be dragged over another, it stops next to it. A click on an empty spot moves the playhead. Space plays and stops the video, Delete removes the selected cover-up or title, Ctrl+Z undoes, Ctrl+Y redoes.
@@ -562,4 +626,5 @@ export function applyI18n(root = document) {
   root.querySelectorAll("[data-i]").forEach(el => { el.textContent = t(el.dataset.i); });
   root.querySelectorAll("[data-iph]").forEach(el => { el.placeholder = t(el.dataset.iph); });
   root.querySelectorAll("[data-it]").forEach(el => { el.title = t(el.dataset.it); });
+  root.querySelectorAll("[data-ia]").forEach(el => { el.title = t(el.dataset.ia); el.setAttribute("aria-label", t(el.dataset.ia)); });
 }

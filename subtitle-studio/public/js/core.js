@@ -179,6 +179,16 @@ export function splitBack(src, idxs, target, durs = null, ns = false) {
   return out;
 }
 
+// The translation of a group whose captions were sent one per line: line k belongs to caption k. Empty source captions keep an empty line.
+// If the number of lines does not match, the lines are joined and divided by length (splitBack).
+export function byLines(src, idxs, target, durs = null, ns = false) {
+  target = String(target || "").trim();
+  if (idxs.length === 1) return splitBack(src, idxs, target.replace(/\s*\n\s*/g, ns ? "" : " "), durs, ns);
+  const lines = target.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  if (lines.length === idxs.length) { const out = {}; idxs.forEach((i, k) => { out[i] = lines[k]; }); return out; }
+  return splitBack(src, idxs, target.replace(/\s*\n\s*/g, ns ? "" : " "), durs, ns);
+}
+
 // Translates with any function that takes the text of one group and returns the translation (a string, or {text, eng} to name the engine that did it).
 // Fills seg.tr for every caption (and seg.eng when the engine is named). Reports progress through onProgress(0..1).
 // A group that comes back empty is tried again in up to rounds - 1 more rounds, after `delay` ms each; translateFn(text, k, round) can use other engines in later rounds.
@@ -188,7 +198,10 @@ export async function translateSegs(segs, srcLang, tgtLang, translateFn, onProgr
   const texts = segs.map(g => String(g.src || ""));
   const groups = makeGroups(texts);
   const nsSrc = NO_SPACE.includes(srcLang), nsTgt = NO_SPACE.includes(tgtLang);
-  const joined = groups.map(g => join(g.map(i => texts[i].trim()), nsSrc));
+  // Every caption goes on its own line, so the translation of each caption comes back on its own line and stays with the words heard at that time.
+  // Only when the translator does not keep the lines is the translated group divided by length (splitBack), as before.
+  const lineOf = i => texts[i].trim().replace(/\s*\n\s*/g, nsSrc ? "" : " ");
+  const joined = groups.map(g => g.map(lineOf).join("\n"));
   const durs = segs.map(g => num(g.e) - num(g.s));
   const results = new Array(joined.length).fill("");
   let done = 0;
@@ -215,7 +228,7 @@ export async function translateSegs(segs, srcLang, tgtLang, translateFn, onProgr
   onProgress(1);
   segs.forEach(g => { g.tr = ""; delete g.eng; });
   groups.forEach((g, k) => {
-    const parts = splitBack(texts, g, resText(results[k]), durs, nsTgt);
+    const parts = byLines(texts, g, resText(results[k]), durs, nsTgt);
     const eng = results[k] && typeof results[k] === "object" ? results[k].eng : "";
     for (const i of g) { segs[i].tr = parts[i] || ""; if (eng && segs[i].tr) segs[i].eng = eng; }
   });

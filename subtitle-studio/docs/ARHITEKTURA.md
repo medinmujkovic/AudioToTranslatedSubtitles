@@ -33,7 +33,7 @@ platno (format)  =  pozadina  +  video okvir (pomaknut, kadriran, zaobljen)  +  
 * **Zone aplikacija** (`scene.js: SAFE`, `safeFor`): udjeli slike koje treba ostaviti slobodnim (gore, dolje, desno). Meta za oglase objavljuje 14, 35 i 6 posto, vrijednosti za TikTok i Shorts su zaokružene iz uputstava za autore i označene kao približne. Titlovi se drže unutar zone (`style.safe`).
 * **Blokovi na vremenskoj liniji**: titlovi (`captions.js: shift, moveEdge`), zaklone i naslovi (`dragSpan` u `app.js`) imaju isti model: povuci blok da ga pomjeriš (trajanje ostaje), povuci rub da promijeniš početak ili kraj (najmanje 0,3 s), klik bez pomaka samo označi i pomjeri pokazivač.
 * **Sinkronizacija** (`sync.js`): omotač jačine zvuka, maska govora s histerezom, traženje jednog zajedničkog pomaka (najviše 1,5 s) pa pomjeranje granica na početke i krajeve govora. Primjenjuje se prije `retimeSegs` i samo kad je dobit jasna (`minGain`, `minCover`). Pokriveno sintetičkim zvukom u `tests/test_sync.mjs`. Nije provjereno na stvarnom govoru.
-* **Prevod** (`core.js: translateSegs`): rečenice se prevode u grupama i dijele natrag razmjerno (`splitBack`), neuspjeli dijelovi se ponavljaju u više krugova s pauzom, a slabiji motor (MyMemory) tek u drugom krugu. Titlovi prevedeni slabijim motorom dobiju oznaku (`seg.eng`) i upozorenje.
+* **Prevod** (`core.js: translateSegs`): titlovi jedne rečenice šalju se zajedno, ali svaki u svom redu, i svaki titl dobije svoj red prijevoda (`byLines`), pa prijevod ostaje uz riječi koje se u tom trenutku čuju. Samo ako prevodilac ne zadrži redove, prevedena grupa se dijeli razmjerno dužini (`splitBack`). Da li Google uživo zadržava redove nije provjereno iz ove okoline (testovi koriste lažni odgovor u obliku Googleovog); ako ne zadrži, radi rezerva kao ranije, neuspjeli dijelovi se ponavljaju u više krugova s pauzom, a slabiji motor (MyMemory) tek u drugom krugu. Titlovi prevedeni slabijim motorom dobiju oznaku (`seg.eng`) i upozorenje.
 
 ## Sigurnost
 
@@ -96,3 +96,16 @@ Ako `/api/health` nije dostupan (stariji raspored), stranica traži odvojene Wor
 ## Povlačenje titlova preko susjednih
 
 `Cap.coverPlan` računa šta rub koji se povlači radi sa susjedima (skraćuje ih do najmanje 0,2 s, a ono što pokrije u cijelosti označi za spajanje), `Cap.mergeCovered` pri otpuštanju spaja tekstove i prijevode po redoslijedu, a `Cap.moveRange` ograničava pomjeranje cijelog bloka na prostor između susjeda. Cijela radnja je jedan korak u historiji (Ctrl+Z), Esc vraća stanje prije povlačenja.
+
+## v21: jedan ekran za uređivanje
+
+* `icons.js`: linijske ikonice; `paintIcons` ih crta u elemente s `data-ic`. Natpisi dugmadi su u unutrašnjem `<span data-i>`, a opis za miš i čitače ekrana daje `data-ia` (title i aria-label).
+* Traka s ikonicama (`#rail`, klasa `tabs`) otvara panele `lines`, `look`, `text`, `frame`, `fx`, `bg`, `hide`. Tekstovi i pozadina imaju svoje panele (ranije su bili u Okviru).
+* Koraci su tri: Otvori, Uredi, Izvezi (`setStep`).
+* Klip iz "Pronađi klipove" se otvara s `CLIP_ROOM` (30 s) prije i poslije; `S.trim` označava sam klip, `S.video.clipS/clipE` čuvaju njegove granice, a ključ projekta koristi `clipS`, pa se stari sačuvani projekti nalaze i pomjere (`shiftSaved`). Prepoznaje se samo označeni dio (`hearRange`, `segsFromWords`). `S.rec` pamti šta je prepoznato; kad korisnik povuče rub dalje, `extendHeard` prepozna i prevede samo dodani dio, a postojeći titlovi ostaju.
+* Titl smije ispod zone aplikacije: `style.yFree` (postavlja ga povlačenje ili klizač), a zona se samo zažuti (`captionInAppZone`).
+* `scene.fx = {filter, amt, kb}`: filter boje (`Sc.filterCss`) i pokret kamere (`Sc.kbScale`) crtaju se u `drawSceneFrame`, isto u pregledu i izvozu. Scena s filterom ili pokretom nije više "identitet", pa ide kroz platno.
+* Pozadina tipa `clip`: drugi video (`bgClip`), bez zvuka, u krug; prati glavni video (`syncBg`) u pregledu i u oba načina izvoza. Ne čuva se u pregledniku.
+* Animacija `type` (kucanje): `typeCount`, `typedLines` u `render.js`, a pregled otkriva slova po slovo.
+* Meniji na desni klik (`ctxMenu`) za titl, tekst, zaklonu i sliku; prečice S, Delete, Ctrl+D; magnet (`SET.snap`) lijepi rubove titla uz kursor, susjede i granice reza; zum vremenske linije (`setTlZoom`, Ctrl+točkić).
+* Nije provjereno u pravom pregledniku korisnika: tečnost pozadinskog videa na slabijem računaru i podrška za `ctx.filter` u Safariju (Chrome i Edge je imaju).

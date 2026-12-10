@@ -3,7 +3,7 @@
 // The identity scene (original format, full box, no texts) keeps the older path, so old exports stay identical.
 // Caption layout rules follow the ASS file of the desktop version.
 
-import { isIdentity, boxRect, cropRect, textVisible, wrapLines } from "./scene.js";
+import { isIdentity, boxRect, cropRect, textVisible, wrapLines, filterCss, kbScale } from "./scene.js";
 
 export const PADX = 0.45, PADY = 0.2, RAD = 0.32;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -42,6 +42,7 @@ export function animState(kind, rel, dur, H) {
     case "slide": return { a: fad(0.12, 0.10), sc: 1, dy: lerp(H * 0.025, 0, rel / 0.18) };
     case "down": return { a: fad(0.12, 0.10), sc: 1, dy: lerp(-H * 0.025, 0, rel / 0.18) };
     case "karaoke": return { a: fad(0.08, 0.08), sc: 1, dy: 0 };
+    case "type": return { a: fad(0.04, 0.10), sc: 1, dy: 0 };
     default: return { a: 1, sc: 1, dy: 0 };
   }
 }
@@ -56,6 +57,17 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+// Typewriter: how many letters show rel seconds after the start. A letter every 35 ms, but all are shown by 60% of the caption.
+export function typeCount(rel, dur, total) {
+  if (total <= 0) return 0;
+  const step = Math.min(0.035, dur > 0 && Number.isFinite(dur) ? 0.6 * dur / total : 0.035);
+  return Math.max(0, Math.min(total, Math.ceil(rel / Math.max(step, 0.004))));
+}
+// The lines cut to the first n letters (spaces count too), so the lines keep their place while the text is typed.
+export function typedLines(lines, n) {
+  let left = n;
+  return lines.map(l => { const v = l.slice(0, Math.max(0, left)); left -= l.length + 1; return v; });
+}
 // Word weights for the karaoke effect (time is shared between words by length, an estimate)
 export function karaokeStarts(lines) {
   const flat = lines.join(" ").split(/\s+/).filter(Boolean);
@@ -79,7 +91,8 @@ export function captionZone(W, H, st, anchor) {
   const h = 2 * fs + 2 * PADY * fs, sz = st.safe;
   let z;
   if (sz) {   // a platform zone: the band lies between the app's side buttons and above its bottom texts
-    const bottom = Math.max(H * num(st.bottom, 24) / 100, H * sz.b + fs * 0.3);
+    // by default the captions sit above the app's bottom texts; once the person moved them (st.yFree) they go exactly where they were put, the zone only warns
+    const bottom = st.yFree ? H * num(st.bottom, 24) / 100 : Math.max(H * num(st.bottom, 24) / 100, H * sz.b + fs * 0.3);
     z = { cx: W * (sz.l + (1 - sz.l - sz.r) / 2), cy: H - bottom - h / 2, w: W * (1 - sz.l - sz.r), h, fs };
   } else z = { cx: W / 2, cy: H - H * num(st.bottom, 24) / 100 - h / 2, w: W * ZONE_W, h, fs };
   // st.x: the person moved the captions sideways. The zone follows, and gets narrower so that it stays inside the picture (or the platform zone).
@@ -130,10 +143,13 @@ export function drawCaption(ctx, W, H, cue, t, st, anchor) {
   ctx.translate(cx, cy + an.dy); ctx.scale(an.sc, an.sc);
   const top = -textH / 2, o = Math.max(0, num(st.outline)) * k, sh = Math.max(0, num(st.shadow)) * k;
   const starts = kara ? karaokeStarts(lines) : null;
+  const typed = st.anim === "type" ? typedLines(lines, typeCount(rel, dur, lines.join(" ").length)) : null;
   const p = dur > 0 ? rel / dur : 0;
   const firstWord = []; let cnt = 0;
   lines.forEach(l => { firstWord.push(cnt); cnt += l.split(/\s+/).filter(Boolean).length; });
-  lines.forEach((ln, i) => {
+  lines.forEach((full, i) => {
+    const ln = typed ? typed[i] : full;
+    if (!ln) return;
     const base = top + i * fs + asc, x0 = -widths[i] / 2;
     const drawLine = mode => {
       if (!kara) { if (mode === "stroke") ctx.strokeText(ln, x0, base); else ctx.fillText(ln, x0, base); return; }
@@ -208,13 +224,14 @@ function blurredBackdrop(ctx, W, H, video, vw, vh, blur) {
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
   ctx.drawImage(b, 0, 0, w2, h2, 0, 0, W, H);
 }
-function drawBackground(ctx, W, H, bg, video, vw, vh, hasPic, imgs) {
+function drawBackground(ctx, W, H, bg, video, vw, vh, hasPic, imgs, bgVideo) {
   ctx.fillStyle = bg.color || "#000000"; ctx.fillRect(0, 0, W, H);
   let drew = false;
   if (bg.type === "image") {
     const im = imgs && imgs[bg.img];
     if (im && im.naturalWidth) { coverDraw(ctx, im, im.naturalWidth, im.naturalHeight, 0, 0, W, H); drew = true; }
   } else if (bg.type === "video" && hasPic) { blurredBackdrop(ctx, W, H, video, vw, vh, num(bg.blur, 60)); drew = true; }
+  else if (bg.type === "clip" && bgVideo && bgVideo.videoWidth > 0 && bgVideo.readyState >= 2) { coverDraw(ctx, bgVideo, bgVideo.videoWidth, bgVideo.videoHeight, 0, 0, W, H); drew = true; }
   if (drew && bg.dim > 0) { ctx.fillStyle = `rgba(0,0,0,${clamp(bg.dim, 0, 0.9)})`; ctx.fillRect(0, 0, W, H); }
 }
 
@@ -247,7 +264,10 @@ export function drawTextLayer(ctx, W, H, l, t) {
   ctx.globalAlpha = an.a;
   ctx.translate(cx, cy + an.dy); ctx.scale(an.sc, an.sc);
   const top = -textH / 2, o = Math.max(0, num(l.outline)) * k;
-  lines.forEach((ln, i) => {
+  const typed = l.anim === "type" ? typedLines(lines, typeCount(t - (l.from || 0), 1e9, lines.join(" ").length)) : null;
+  lines.forEach((full, i) => {
+    const ln = typed ? typed[i] : full;
+    if (!ln) return;
     const base = top + i * fs + asc, x0 = -widths[i] / 2;
     if (o > 0) { ctx.strokeStyle = l.outlineColor; ctx.lineWidth = Math.max(o, 0.6) * 2; ctx.lineJoin = "round"; ctx.miterLimit = 2; ctx.strokeText(ln, x0, base); }
     ctx.fillStyle = l.color; ctx.fillText(ln, x0, base);
@@ -260,14 +280,19 @@ function drawSceneFrame(ctx, W, H, video, t, state) {
   const vw = video.videoWidth || src.w || W, vh = video.videoHeight || src.h || H;
   const hasPic = state.hasVideo !== false && video.videoWidth > 0;
   ctx.save(); ctx.filter = "none"; ctx.globalAlpha = 1;
-  drawBackground(ctx, W, H, sc.bg, video, vw, vh, hasPic, state.imgs);
+  drawBackground(ctx, W, H, sc.bg, video, vw, vh, hasPic, state.imgs, state.bgVideo);
   const r = boxRect(sc, W, H), cr = cropRect(sc, W, H, src.w || vw, src.h || vh);
   // the picture of the video, cropped, goes on its own canvas first: cover-ups (also the blurred ones) then work on what the box shows
   const a = mk("boxA", r.w, r.h), ax = a.getContext("2d");
   ax.fillStyle = "#000"; ax.fillRect(0, 0, r.w, r.h);
   if (hasPic) {
     const kx = vw / (src.w || vw), ky = vh / (src.h || vh);        // the file may be shown at another size than the one measured at loading
-    ax.drawImage(video, cr.sx * kx, cr.sy * ky, cr.sw * kx, cr.sh * ky, 0, 0, r.w, r.h);
+    // the slow camera move takes a smaller part of the picture around the same centre; the colour filter is drawn with it
+    const fx = sc.fx || {}, z = kbScale(fx.kb, t - num(state.kbFrom, 0), num(state.dur, 0)), f = filterCss(fx.filter, fx.amt == null ? 1 : fx.amt);
+    const sw = cr.sw / z, sh = cr.sh / z, sx = cr.sx + (cr.sw - sw) / 2, sy = cr.sy + (cr.sh - sh) / 2;
+    if (f) ax.filter = f;
+    ax.drawImage(video, sx * kx, sy * ky, sw * kx, sh * ky, 0, 0, r.w, r.h);
+    ax.filter = "none";
   }
   let pic = a;
   if ((state.covers || []).some(c => coverVisible(c, t))) {
@@ -302,4 +327,11 @@ export function drawFrame(ctx, W, H, video, t, state) {
   // only one caption at a time, the same one the live preview shows
   const cue = (state.cues || []).find(c => t >= c.s && t < c.e);
   if (cue) drawCaption(ctx, W, H, cue, t, state.style, anchor);
+}
+
+// True when the caption zone reaches into the app's bottom band (only with a platform zone): the preview warns, nothing is moved.
+export function captionInAppZone(W, H, st) {
+  const sz = st.safe; if (!sz) return false;
+  const z = captionZone(W, H, st, null);
+  return z.cy + z.h / 2 > H * (1 - sz.b) + 1;
 }
