@@ -33,15 +33,26 @@ def google_route(route, request):
         q = urllib.parse.parse_qs(request.post_data or "").get("q", [""])[0]
     else:
         q = urllib.parse.parse_qs(urllib.parse.urlparse(request.url).query).get("q", [""])[0]
-    route.fulfill(status=200, content_type="application/json", headers=CORS, body=json.dumps([[["EN: " + q, q, None, None, 1]], None, "bs"]))
+    # like Google: one chunk per line, the line break kept at the end of each chunk but the last
+    lines = q.split("\n")
+    chunks = [["EN: " + l + ("\n" if i < len(lines) - 1 else ""), l, None, None, 1] for i, l in enumerate(lines)]
+    route.fulfill(status=200, content_type="application/json", headers=CORS, body=json.dumps([chunks, None, "bs"]))
 def mm_route(route, request):
     STATE["mcalls"] += 1
     if STATE["mm"] != "ok":
         route.fulfill(status=200, content_type="application/json", headers=CORS, body=json.dumps({"responseStatus": 403, "responseData": {"translatedText": "MYMEMORY WARNING"}})); return
     q = urllib.parse.parse_qs(urllib.parse.urlparse(request.url).query).get("q", [""])[0]
     route.fulfill(status=200, content_type="application/json", headers=CORS, body=json.dumps({"responseStatus": 200, "responseData": {"translatedText": "MM: " + q}}))
-ASR_JSON = {"text": "Dobar dan svima ovo je test", "word_count": 6, "vtt": "WEBVTT", "transcription_info": {"language": "bosnian", "language_probability": 0.97, "duration": 8.0},
-  "words": [{"word": w, "start": 0.3 + 0.35 * i, "end": 0.6 + 0.35 * i} for i, w in enumerate("Dobar dan svima ovo je test".split())]}
+ASR_WORDS = [{"word": w, "start": round(0.3 + 0.35 * i, 2), "end": round(0.6 + 0.35 * i, 2)} for i, w in enumerate("Dobar dan svima ovo je test".split())]
+def cf_answer(ws, lang="bosnian"):
+    """The answer in the shape Cloudflare Whisper really has: the word times are inside the segments, there is no `words` at the top
+    (an earlier version of this mock had them at the top, which hid a bug: the page then spread the words evenly over the piece)."""
+    segs = []
+    for k in range(0, len(ws), 5):
+        part = ws[k:k + 5]
+        segs.append({"start": part[0]["start"], "end": part[-1]["end"], "text": " " + " ".join(w["word"] for w in part), "words": part, "word_count": len(part)})
+    return {"transcription_info": {"language": lang, "language_probability": 0.97, "duration": 8.0}, "text": " " + " ".join(w["word"] for w in ws), "word_count": len(ws), "vtt": "WEBVTT", "segments": segs}
+ASR_JSON = cf_answer(ASR_WORDS)
 def asr_route(route, request):
     if request.method == "OPTIONS":
         route.fulfill(status=204, headers={**CORS, "access-control-allow-headers": "*", "access-control-allow-methods": "GET, POST, OPTIONS"}); return
@@ -59,7 +70,7 @@ def asr_route(route, request):
                 ws.append({"word": "Rečenica%d%s" % (k, "." if i == 4 else ""), "start": round(tt, 2), "end": round(tt + 0.4, 2)})
                 tt += 0.4 + (0.5 if i == 4 else 0)
             k += 1
-        j = dict(ASR_JSON); j["words"] = ws; j["text"] = " ".join(w["word"] for w in ws); j["word_count"] = len(ws)
+        j = cf_answer(ws)
         route.fulfill(status=200, content_type="application/json", headers=CORS, body=json.dumps(j)); return
     if STATE["asr"] == "shifted":
         # three sentences that are really spoken at 1-3 s, 5-8 s and 9-11 s (see the test file), reported 0.6 s too late
@@ -68,7 +79,7 @@ def asr_route(route, request):
             for i in range(4):
                 st = a + 0.6 + (b - a) * i / 4
                 ws.append({"word": "Rečenica%d%s" % (k, "." if i == 3 else ""), "start": round(st, 2), "end": round(st + (b - a) / 4 - 0.1, 2)})
-        j = dict(ASR_JSON); j["words"] = ws; j["text"] = " ".join(w["word"] for w in ws); j["word_count"] = len(ws)
+        j = cf_answer(ws)
         route.fulfill(status=200, content_type="application/json", headers=CORS, body=json.dumps(j)); return
     if STATE["asr"] == "down":
         route.fulfill(status=502, content_type="application/json", headers=CORS, body=json.dumps({"error": {"message": "Workers AI binding is missing"}})); return
@@ -195,6 +206,7 @@ with sync_playwright() as p:
     check("language detected bs", S["lang"] == "bs", S["lang"])
     check("segments made", S["n"] >= 2, S)
     check("all translated by Google", all(t.strip() for t in S["tr"]) and "EN: " in S["tr"][0], S["tr"])
+    check("each caption carries the translation of its own words, not a share of the sentence", all(tr == "EN: " + src for tr, src in zip(S["tr"], S["src"])), list(zip(S["src"], S["tr"])))
     check("rows rendered", pg.locator("#rows .row").count() == S["n"])
     check("timeline blocks", pg.locator("#tlBlocks .tlb.cap").count() == S["n"])
     check("export enabled", not pg.is_disabled("#btnExport") and pg.is_visible("#btnExport"))
@@ -417,7 +429,9 @@ with sync_playwright() as p:
     check("back shows finder", pg.is_visible("#clipsView"))
     pg.fill("#mFrom", "1:00"); pg.fill("#mTo", "1:40"); pg.click("#mOpen")
     pg.wait_for_selector("#editor:not([hidden])", timeout=20000); wait_idle(pg)
-    check("manual range opens (60 to 100 s)", abs(pg.evaluate("__ss.video.t0") - 60) < 0.01 and abs(pg.evaluate("__ss.video.dur") - 40) < 0.01)
+    mv = pg.evaluate("({t0: __ss.video.t0, dur: __ss.video.dur, cs: __ss.video.clipS, ce: __ss.video.clipE, a: __ss.trim.a, b: __ss.trim.b})")
+    check("manual range opens (60 to 100 s), with 30 s of room on each side to drag into", abs(mv["cs"] - 60) < 0.01 and abs(mv["ce"] - 100) < 0.01 and abs(mv["t0"] - 30) < 0.01 and abs(mv["dur"] - 100) < 0.01, mv)
+    check("the marked part is exactly the chosen range", abs(mv["t0"] + mv["a"] - 60) < 0.01 and abs(mv["t0"] + mv["b"] - 100) < 0.01, mv)
     check("no page errors (long)", not pg.errors, pg.errors)
     pg.context.close()
     # ---------------- 17. browser without WebCodecs: falls back to real time recording
@@ -705,7 +719,7 @@ with sync_playwright() as p:
     pg.click("#chWhole")
     pg.wait_for_selector("#editor:not([hidden])", timeout=20000); wait_idle(pg)
     cls = lambda n: (pg.get_attribute("#steps li[data-step='%d']" % n, "class") or "").split()
-    check("v17: after the automatic work the captions step is current and the two before it are done", "on" in cls(3) and all("done" in cls(n) for n in (1, 2)), [cls(n) for n in range(1, 5)])
+    check("v21: after the automatic work the Edit step is current and Open is done", "on" in cls(2) and "done" in cls(1) and "on" not in cls(3), [cls(n) for n in range(1, 4)])
     n = pg.evaluate("__ss.segs.length")
     check("v16: captions are one line each and none is open", pg.locator("#rows .row").count() == n and pg.locator("#rows .row.open").count() == 0 and not pg.is_visible("#rows .row .redit"))
     check("v16: a line shows time and text", ":" in pg.inner_text("#rows .row .rtime") and len(pg.inner_text("#rows .row .rtxt")) > 2, pg.inner_text("#rows .row"))
@@ -771,9 +785,9 @@ with sync_playwright() as p:
     check("v16: a quick style changes the caption style", changed_st)
     # export step
     pg.click("#btnExport"); time.sleep(0.2)
-    check("v17: step 4 is current while the export dialog is open", "on" in cls(4), [cls(n) for n in range(1, 5)])
+    check("v21: the Export step is current while the export dialog is open", "on" in cls(3), [cls(n) for n in range(1, 4)])
     pg.click("[data-close=mdExport]"); time.sleep(0.2)
-    check("v17: closing the export dialog returns to the step of the view", "on" in cls(3))
+    check("v17: closing the export dialog returns to the step of the view", "on" in cls(2))
     # settings sections
     pg.click("#btnSettings")
     vis = pg.evaluate("[...document.querySelectorAll('#mdSettings .setsec')].filter(x => !x.hidden).map(x => x.dataset.sec)")
@@ -872,7 +886,10 @@ with sync_playwright() as p:
     def px(pg, fx, fy):
         return pg.evaluate("""([fx, fy]) => { const c = document.querySelector('#pvc'); const d = c.getContext('2d').getImageData(Math.min(c.width - 1, Math.floor(c.width * fx)), Math.min(c.height - 1, Math.floor(c.height * fy)), 1, 1).data; return [d[0], d[1], d[2]]; }""", [fx, fy])
     def acc(pg, name):
-        d = pg.locator("#p-frame details[data-acc=%s]" % name)
+        # v21: the sections live in the panels of the icon rail (Video, Text, Background); the right one is opened first
+        d = pg.locator("details[data-acc=%s]" % name)
+        pid = d.evaluate("e => e.closest('.panel').id.slice(2)")
+        if not pg.is_visible("#p-" + pid): pg.click(".tabs button[data-tab=%s]" % pid); time.sleep(0.25)
         if d.get_attribute("open") is None: d.locator("summary").click()
         time.sleep(0.15)
     pg = new_page()
@@ -937,8 +954,10 @@ with sync_playwright() as p:
     acc(pg, "tpl")
     pg.click("#scSave"); time.sleep(0.4)
     check("v17: saving the look adds a template chip", pg.locator("#scList .chip").count() >= 1, pg.inner_text("#scList"))
+    pg.click(".tabs button[data-tab=text]"); time.sleep(0.2)   # v21: the texts have their own panel
     pg.click("#txDel"); time.sleep(0.3)
     check("v17: deleting the text removes its layer", pg.evaluate("__ss.scene.texts.length") == 0)
+    pg.click(".tabs button[data-tab=frame]"); time.sleep(0.2)
     pg.locator("#scList .chip").first.click(); time.sleep(0.5)
     check("v17: applying the template brings the text and format back", pg.evaluate("__ss.scene.texts.length") == 1 and pg.evaluate("__ss.scene.format") == "16:9" and pg.evaluate("__ss.scene.texts[0].text") == "Naslov predavanja", pg.evaluate("JSON.stringify(__ss.scene)")[:300])
 
@@ -1291,7 +1310,185 @@ with sync_playwright() as p:
     pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.move(x - 50, y, steps=6); pg.mouse.up(); time.sleep(0.6)
     t2 = tx()
     check("dd: the right edge of a title changes only its end", t2["t"] < t1["t"] - 0.2 and abs(t2["f"] - t1["f"]) < 1e-6, (t1, t2))
+    # ---- a caption stretched over its neighbours (like a clip in a video editor), and a caption moved between them
+    pg2 = run_clip("#nochrome")
+    S2 = lambda: pg2.evaluate("__ss.segs.map(g => [g.s, g.e, g.src, g.tr])")
+    tb = pg2.locator("#tl").bounding_box(); D2 = pg2.evaluate("__ss.video.dur")
+    dx = lambda t0, t1: (t1 - t0) / D2 * tb["width"]
+    n0 = S2(); texts0 = [g[2] for g in n0]
+    check("dd: four captions to start with", len(n0) == 4, n0)
+    def edge_drag(i, which, to_time, release=True):
+        h = pg2.locator("#tlBlocks .tlb.cap").nth(i).locator("i." + which).bounding_box(); x, y = ctr(h)
+        cur = n0[i][1] if which == "hr" else n0[i][0]
+        pg2.mouse.move(x, y); pg2.mouse.down(); pg2.mouse.move(x + dx(cur, to_time), y, steps=10)
+        if release: pg2.mouse.up(); time.sleep(0.7)
+    edge_drag(0, "hr", 3.5)
+    n1 = S2()
+    check("dd: stretching the end of a caption into the next one cuts the next one back, nothing is lost", len(n1) == 4 and abs(n1[0][1] - 3.5) < 0.12 and abs(n1[1][0] - n1[0][1]) < 0.02 and abs(n1[1][1] - n0[1][1]) < 1e-6 and [g[2] for g in n1] == texts0, n1)
+    pg2.click("#btnUndo"); time.sleep(0.5)
+    check("dd: Undo gives the neighbour its time back", S2() == n0, S2())
+    edge_drag(0, "hr", 6.5, release=False)
+    check("dd: while it is dragged over a whole caption, that one is marked as joining", pg2.locator("#tlBlocks .tlb.cap.merge").count() == 1, pg2.locator("#tlBlocks .tlb.cap.merge").count())
+    pg2.mouse.up(); time.sleep(0.8)
+    n2 = S2()
+    check("dd: covering a caption completely joins its text to the stretched one", len(n2) == 3 and texts0[0] in n2[0][2] and texts0[1] in n2[0][2] and n2[0][2].index(texts0[0]) < n2[0][2].index(texts0[1]) and abs(n2[0][1] - 6.5) < 0.12, n2)
+    check("dd: the translation of the covered caption is kept too", n0[1][3] in n2[0][3], n2)
+    check("dd: the caption after it is cut back to the new end", n2[1][0] >= n2[0][1] - 0.02 and n2[1][0] <= n0[2][0] + 6.5 - 5.66 + 1e-6 + 1, n2)
+    check("dd: a toast tells what happened", "Spojeno" in pg2.inner_text("#toast") or "Merged" in pg2.inner_text("#toast"), pg2.inner_text("#toast"))
+    pg2.click("#btnUndo"); time.sleep(0.5)
+    check("dd: Undo brings the covered caption back, with its text", S2() == n0, S2())
+    # Escape takes a drag back
+    edge_drag(0, "hr", 6.5, release=False)
+    pg2.keyboard.press("Escape"); time.sleep(0.6); pg2.mouse.up(); time.sleep(0.4)
+    check("dd: Escape during the drag takes it back", S2() == n0, S2())
+    check("dd: and nothing stays marked", pg2.locator("#tlBlocks .tlb.cap.merge").count() == 0)
+    # the start edge pulled partly over the caption before it only cuts that one back
+    edge_drag(1, "hl", 0.6)
+    n3 = S2()
+    check("dd: the start edge pulled partly over the caption before it cuts that one back", len(n3) == 4 and abs(n3[1][0] - 0.6) < 0.12 and abs(n3[0][1] - n3[1][0]) < 0.02 and [g[2] for g in n3] == texts0, n3)
+    pg2.click("#btnUndo"); time.sleep(0.5)
+    check("dd: Undo restores it", S2() == n0, S2())
+    # the start edge pulled over the whole caption before it covers it, its text goes in front
+    edge_drag(1, "hl", 0.05)
+    n3 = S2()
+    check("dd: the start edge pulled over the whole caption before it joins them, its text goes in front", len(n3) == 3 and n3[0][2].startswith(texts0[0]) and texts0[1] in n3[0][2] and n3[0][2].index(texts0[0]) < n3[0][2].index(texts0[1]) and n3[0][1] >= n0[1][1] - 0.03, n3)
+    pg2.click("#btnUndo"); time.sleep(0.5)
+    # a whole caption stops at its neighbours
+    b = pg2.locator("#tlBlocks .tlb.cap").nth(2).bounding_box(); x, y = ctr(b)
+    pg2.mouse.move(x, y); pg2.mouse.down(); pg2.mouse.move(x - dx(0, 6), y, steps=10); pg2.mouse.up(); time.sleep(0.7)
+    n4 = S2()
+    check("dd: moving a caption to the left stops where the one before it ends", len(n4) == 4 and abs(n4[2][0] - n0[1][1]) < 0.03 and abs((n4[2][1] - n4[2][0]) - (n0[2][1] - n0[2][0])) < 0.02 and [g[0] for g in n4][:2] == [n0[0][0], n0[1][0]], n4)
+    pg2.mouse.move(*ctr(pg2.locator("#tlBlocks .tlb.cap").nth(2).bounding_box())); 
+    b = pg2.locator("#tlBlocks .tlb.cap").nth(2).bounding_box(); x, y = ctr(b)
+    pg2.mouse.down(); pg2.mouse.move(x + dx(0, 6), y, steps=10); pg2.mouse.up(); time.sleep(0.7)
+    n5 = S2()
+    check("dd: moving it to the right stops where the next one starts", len(n5) == 4 and n5[2][1] <= n0[3][0] + 0.03 and n5[2][0] > n4[2][0] + 0.2, n5)
+    check("dd: no page errors while stretching", not [e for e in pg2.errors if not e.startswith("console:")], pg2.errors)
+    pg2.context.close()
     check("dd: no page errors while dragging", not [e for e in pg.errors if not e.startswith("console:")], pg.errors)
+    pg.context.close()
+    # ---------------- 28. v21: the whole way (long recording, smart clipping, longer clip, translation, effects, export) and the new editor
+    STATE["asr"] = "sentences"; STATE["asrcalls"].clear(); STATE["gem"].clear(); STATE["gemrate"].clear()
+    pg = new_page("#groq")
+    pg.set_input_files("#fileIn", long_path)
+    pg.click("#chFind"); pg.wait_for_selector("#clipsView:not([hidden])", timeout=30000)
+    pg.select_option("#cN", "5"); pg.select_option("#cLen", "30-75")
+    pg.click("#btnSmart"); wait_idle(pg, 180000)
+    pg.locator("#cands .cand").first.locator("[data-a=edit]").click()
+    pg.wait_for_selector("#editor:not([hidden])", timeout=20000); wait_idle(pg)
+    E = lambda: pg.evaluate("({segs: __ss.segs.map(g => [g.s, g.e, g.src, g.tr]), trim: __ss.trim, rec: __ss.rec, v: {t0: __ss.video.t0, dur: __ss.video.dur, cs: __ss.video.clipS, ce: __ss.video.clipE}})")
+    e0 = E()
+    check("e2e: the clip opens with room around it and its own part marked", e0["v"]["cs"] is not None and abs(e0["v"]["t0"] + e0["trim"]["a"] - e0["v"]["cs"]) < 0.02 and abs(e0["v"]["t0"] + e0["trim"]["b"] - e0["v"]["ce"]) < 0.02 and e0["v"]["dur"] > e0["trim"]["b"] - e0["trim"]["a"] + 5, e0["v"])
+    check("e2e: captions only inside the marked part", len(e0["segs"]) >= 2 and all(e0["trim"]["a"] - 0.05 <= g[0] and g[1] <= e0["trim"]["b"] + 0.6 for g in e0["segs"]), (e0["trim"], e0["segs"][:2], e0["segs"][-1:]))
+    check("e2e: every caption is translated, each with its own words", all(g[3] == "EN: " + g[2] for g in e0["segs"]), [(g[2], g[3]) for g in e0["segs"]][:4])
+    # the clip is made 10 s longer by dragging its end: only the new part is recognized and translated
+    n_calls = len(STATE["asrcalls"]); last0 = max(g[1] for g in e0["segs"])
+    tb = pg.locator("#tl").bounding_box(); D = e0["v"]["dur"]
+    hx = tb["x"] + e0["trim"]["b"] / D * tb["width"]; hy = tb["y"] + tb["height"] / 2
+    pg.mouse.move(hx, hy); pg.mouse.down(); pg.mouse.move(hx + 10 / D * tb["width"], hy, steps=12); pg.mouse.up()
+    time.sleep(0.8); wait_idle(pg, 90000); time.sleep(0.5)
+    e1 = E()
+    new = [g for g in e1["segs"] if g[0] >= last0 - 0.01]
+    sent = sum(c["secs"] for c in STATE["asrcalls"][n_calls:])
+    check("e2e: dragging the end past the clip makes it longer", e1["trim"]["b"] > e0["trim"]["b"] + 8, (e0["trim"], e1["trim"]))
+    check("e2e: the added part gets captions, after the old ones", len(new) >= 1 and len(e1["segs"]) > len(e0["segs"]), (len(e0["segs"]), len(e1["segs"]), new[:2]))
+    check("e2e: only the added part is sent to recognition (about 10 s, not the whole clip)", 0 < sent < 16, sent)
+    check("e2e: the added captions are translated too", all(g[3] == "EN: " + g[2] for g in new), new[:3])
+    check("e2e: the old captions are kept as they were", e1["segs"][:len(e0["segs"])] == e0["segs"], (e0["segs"][:2], e1["segs"][:2]))
+    check("e2e: what was heard is remembered", e1["rec"] and abs(e1["rec"]["b"] - e1["trim"]["b"]) < 0.01, e1["rec"])
+    pg.keyboard.press("Control+z"); time.sleep(0.4)
+    check("e2e: Undo takes the longer clip back", abs(pg.evaluate("__ss.trim.b") - e0["trim"]["b"]) < 0.3 or pg.evaluate("__ss.segs.length") == len(e0["segs"]), pg.evaluate("__ss.trim"))
+    pg.keyboard.press("Control+y"); time.sleep(0.4)
+    # effects and a caption animation, then the export
+    pg.click(".tabs button[data-tab=frame]"); acc(pg, "format"); pg.click("#fmtSeg button[data-f='9:16']"); time.sleep(0.4)
+    pg.click(".tabs button[data-tab=fx]"); time.sleep(0.3)
+    check("e2e: the effects panel shows 8 filters and 8 caption animations", pg.locator("#fxFilters .tile").count() == 8 and pg.locator("#fxAnims .tile").count() == 8)
+    pg.click("#fxFilters [data-flt=warm]"); pg.click("#fxKb button[data-kb=in]"); pg.click("#fxAnims [data-anim=type]"); time.sleep(0.3)
+    sc = pg.evaluate("__ss.scene.fx"); st_anim = pg.evaluate("__ss.style.anim")
+    check("e2e: filter, camera move and typing animation are set", sc == {"filter": "warm", "amt": 1, "kb": "in"} and st_anim == "type", (sc, st_anim))
+    pg.click("#btnExport"); time.sleep(0.2)
+    pg.evaluate("document.querySelector('#exSize').value = '480'")
+    pg.click("#doExport")
+    pg.wait_for_selector("#exResult:not([hidden])", timeout=180000)
+    name = pg.get_attribute("#exLink", "download")
+    data = pg.evaluate("fetch(document.querySelector('#exLink').href).then(r=>r.arrayBuffer()).then(b=>Array.from(new Uint8Array(b)))")
+    outp = OUT + "/e2e_" + name; open(outp, "wb").write(bytes(data))
+    pr = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height,duration", "-of", "json", outp], capture_output=True, text=True)
+    info = json.loads(pr.stdout or "{}").get("streams", [])
+    vs = [x for x in info if x.get("codec_type") == "video"]
+    tr2 = pg.evaluate("__ss.trim"); dur = float(vs[0].get("duration") or 0) if vs else 0
+    check("e2e: the export is 9:16, as long as the longer clip, with sound", vs and vs[0].get("height") == 854 and abs(dur - (tr2["b"] - tr2["a"])) < 0.8 and any(x.get("codec_type") == "audio" for x in info), (info, tr2))
+    pg.click("#exResult [data-close=mdExport]")
+    check("e2e: no page errors on the whole way", not [e for e in pg.errors if not e.startswith("console:")], pg.errors)
+    pg.context.close()
+
+    # ---- the editor: icon rail, toolbar, shortcuts, right-click menus, captions lower than the app zone, background picture
+    STATE["asr"] = "ok"
+    pg = run_clip("#nochrome")
+    check("v21: the icon rail has seven panels and only one is open", pg.locator("#rail button").count() == 7 and pg.locator(".right .panel:not([hidden])").count() == 1)
+    for tab in ("lines", "look", "text", "frame", "fx", "bg", "hide"):
+        pg.click(".tabs button[data-tab=%s]" % tab); time.sleep(0.15)
+        if not pg.is_visible("#p-" + tab): check("v21: rail opens " + tab, False)
+    check("v21: every rail button opens its panel", True)
+    check("v21: icon buttons have a description for the mouse and screen readers", all(pg.get_attribute(s_, "aria-label") for s_ in ("#btnSplit", "#btnDelSel", "#btnDup", "#btnSnap", "#play", "#btnOpen", "#btnSettings")))
+    pg.click(".tabs button[data-tab=lines]")
+    n0 = pg.evaluate("__ss.segs.length"); g1 = pg.evaluate("__ss.segs[1]")
+    pg.evaluate("v => { document.querySelector('#vid').currentTime = v; }", (g1["s"] + g1["e"]) / 2); time.sleep(0.4)
+    pg.keyboard.press("s"); time.sleep(0.3)
+    check("v21: S splits the caption under the playhead", pg.evaluate("__ss.segs.length") == n0 + 1)
+    pg.keyboard.press("Control+z"); time.sleep(0.3)
+    pg.click("#btnSplit"); time.sleep(0.3)
+    check("v21: the scissors button does the same", pg.evaluate("__ss.segs.length") == n0 + 1)
+    pg.keyboard.press("Control+z"); time.sleep(0.3)
+    pg.click("#btnDup"); time.sleep(0.3)
+    check("v21: duplicate adds a copy with the same text", pg.evaluate("__ss.segs.length") == n0 + 1 and pg.evaluate("__ss.segs.filter(g => g.src === %s).length" % json.dumps(g1["src"])) == 2)
+    pg.keyboard.press("Control+z"); time.sleep(0.3)
+    # right-click on a caption block on the timeline
+    blk = pg.locator("#tlBlocks .tlb.cap").nth(1).bounding_box()
+    pg.mouse.click(blk["x"] + blk["width"] / 2, blk["y"] + blk["height"] / 2, button="right"); time.sleep(0.3)
+    check("v21: right-click on a caption opens its menu", pg.is_visible("#ctxMenu") and "Obriši" in pg.inner_text("#ctxMenu") and "Podijeli" in pg.inner_text("#ctxMenu"), pg.inner_text("#ctxMenu") if pg.is_visible("#ctxMenu") else "")
+    pg.keyboard.press("Escape"); time.sleep(0.2)
+    check("v21: Escape closes the menu", not pg.is_visible("#ctxMenu"))
+    pg.mouse.click(blk["x"] + blk["width"] / 2, blk["y"] + blk["height"] / 2, button="right"); time.sleep(0.3)
+    pg.locator("#ctxMenu button.bad").click(); time.sleep(0.3)
+    check("v21: Delete in the menu removes that caption", pg.evaluate("__ss.segs.length") == n0 - 1 and pg.evaluate("__ss.segs.every(g => g.src !== %s)" % json.dumps(g1["src"])))
+    pg.keyboard.press("Control+z"); time.sleep(0.3)
+    check("v21: and Undo brings it back", pg.evaluate("__ss.segs.length") == n0)
+    # timeline zoom
+    w1 = pg.evaluate("document.querySelector('#tl').getBoundingClientRect().width")
+    pg.click("#tlZoomIn"); pg.click("#tlZoomIn"); time.sleep(0.2)
+    w2 = pg.evaluate("document.querySelector('#tl').getBoundingClientRect().width")
+    check("v21: zooming in makes the timeline wider (it scrolls)", w2 > w1 * 2, (w1, w2))
+    pg.click("#tlZoomOut"); pg.click("#tlZoomOut"); pg.click("#tlZoomOut"); time.sleep(0.2)
+    # captions may go into the app zone, which only warns
+    pg.click(".tabs button[data-tab=frame]"); acc(pg, "format"); pg.click("#fmtSeg button[data-f='9:16']"); time.sleep(0.4)
+    pg.evaluate("v => { document.querySelector('#vid').currentTime = v; }", (g1["s"] + g1["e"]) / 2); time.sleep(0.4)
+    sb = pg.locator("#sub").bounding_box(); stb = pg.locator("#stage").bounding_box()
+    pg.mouse.move(sb["x"] + sb["width"] / 2, sb["y"] + sb["height"] / 2); pg.mouse.down()
+    pg.mouse.move(sb["x"] + sb["width"] / 2, stb["y"] + stb["height"] * 0.92, steps=8); pg.mouse.up(); time.sleep(0.4)
+    sb2 = pg.locator("#sub").bounding_box()
+    check("v21: the caption can be dragged down into the app zone", sb2["y"] + sb2["height"] / 2 > stb["y"] + stb["height"] * 0.8 and pg.evaluate("__ss.style.yFree === true"), (sb2, stb))
+    check("v21: the zone warns in yellow instead of blocking", "warn" in (pg.get_attribute("#safeUi .sbb", "class") or ""))
+    pg.dblclick("#sub"); time.sleep(0.3)
+    check("v21: double-click puts it back above the zone, the warning goes", "warn" not in (pg.get_attribute("#safeUi .sbb", "class") or "") and not pg.evaluate("!!__ss.style.yFree"))
+    # right-click on the picture: background menu; a picture file dropped on the background panel becomes the background
+    stb = pg.locator("#stage").bounding_box()
+    pg.mouse.click(stb["x"] + stb["width"] / 2, stb["y"] + 20, button="right"); time.sleep(0.3)
+    check("v21: right-click on the picture offers the background actions", pg.is_visible("#ctxMenu") and "Zamijeni" in pg.inner_text("#ctxMenu") and "Zamućeni" in pg.inner_text("#ctxMenu"), pg.inner_text("#ctxMenu") if pg.is_visible("#ctxMenu") else "")
+    pg.locator("#ctxMenu button", has_text="Zamućeni").click(); time.sleep(0.3)
+    check("v21: the blurred video is the background", pg.evaluate("__ss.scene.bg.type") == "video")
+    png = OUT + "/bg.png"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=0x22aa66:s=120x200", "-frames:v", "1", png], check=True)
+    pg.click(".tabs button[data-tab=bg]"); time.sleep(0.2)
+    pg.set_input_files("#bgFileIn", png); time.sleep(1.0)
+    check("v21: a picture chosen in the background panel becomes the background", pg.evaluate("__ss.scene.bg.type") == "image" and pg.evaluate("!!__ss.scene.bg.img"))
+    vpath = OUT + "/bgclip.webm"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=160x284:rate=10", "-t", "3", "-c:v", "libvpx", "-b:v", "200k", vpath], check=True)
+    pg.set_input_files("#bgFileIn", vpath); time.sleep(1.5)
+    check("v21: a video chosen there becomes a looping background without sound", pg.evaluate("__ss.scene.bg.type") == "clip" and "bgclip.webm" in pg.inner_text("#bgClipW"), pg.inner_text("#bgClipW"))
+    pg.keyboard.press("Control+z"); time.sleep(0.3)
+    check("v21: Undo gives the earlier background back", pg.evaluate("__ss.scene.bg.type") == "image")
+    check("v21: no page errors in the new editor", not [e for e in pg.errors if not e.startswith("console:")], pg.errors)
     pg.context.close()
     STATE["asr"] = "ok"
     br.close()

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cps, warnings, countMatches, replaceAll, shift, moveEdge, CPS_MAX } from "../public/js/captions.js";
+import { cps, warnings, countMatches, replaceAll, shift, moveEdge, coverPlan, mergeCovered, moveRange, CPS_MAX } from "../public/js/captions.js";
 import { peaks } from "../public/js/wave.js";
 
 // reading speed
@@ -111,3 +111,55 @@ import { autoFix, cutRange } from "../public/js/captions.js";
   assert.deepEqual(cutRange([{ s: 5, e: 5.02, t: "x" }], 0, 10), [], "slivers are dropped");
 }
 console.log("CAPTIONS auto fix passed");
+
+// ---- stretching a caption over its neighbours, and moving it between them
+{
+  const A = { s: 0, e: 2, src: "a", tr: "A" }, B = { s: 2.5, e: 4, src: "b", tr: "B" }, C = { s: 4.2, e: 6, src: "c", tr: "C" };
+  const orig = [B, C].map(o => ({ o, s: o.s, e: o.e }));
+  // end edge not reached: nothing happens
+  assert.deepEqual(coverPlan({ s: 0, e: 2.4 }, "e", orig), []);
+  // end edge in the middle of B: B is cut back and keeps its end
+  let pl = coverPlan({ s: 0, e: 3 }, "e", orig);
+  assert.equal(pl.length, 1); assert.equal(pl[0].o, B); assert.equal(pl[0].s, 3); assert.equal(pl[0].e, 4);
+  // end edge over B completely: B is covered, C is untouched
+  pl = coverPlan({ s: 0, e: 4.05 }, "e", orig);
+  assert.deepEqual(pl.map(p => [p.o === B, !!p.cover]), [[true, true]], "less than 0.2 s would be left of B, so it is covered");
+  // end edge over B and into C
+  pl = coverPlan({ s: 0, e: 5 }, "e", orig);
+  assert.equal(pl.length, 2); assert.ok(pl[0].cover); assert.equal(pl[1].s, 5); assert.equal(pl[1].e, 6);
+  // end edge over everything
+  pl = coverPlan({ s: 0, e: 7 }, "e", orig);
+  assert.ok(pl.every(p => p.cover) && pl.length === 2);
+  // start edge: the same on the other side (B is dragged, A is before it)
+  const origL = [{ o: A, s: 0, e: 2 }];
+  pl = coverPlan({ s: 1.5, e: 4 }, "s", origL);
+  assert.equal(pl.length, 1); assert.equal(pl[0].o, A); assert.equal(pl[0].s, 0); assert.equal(pl[0].e, 1.5);
+  assert.deepEqual(coverPlan({ s: 2.1, e: 4 }, "s", origL), [], "the start edge did not reach A");
+  pl = coverPlan({ s: 0, e: 4 }, "s", origL);
+  assert.ok(pl.length === 1 && pl[0].cover, "a start edge pulled over A covers it");
+  pl = coverPlan({ s: 0.1, e: 4 }, "s", origL);
+  assert.ok(pl.length === 1 && pl[0].cover, "less than 0.2 s would be left of A, so it is covered");
+  // captions that start before the dragged one are not in the way of its end edge
+  assert.deepEqual(coverPlan({ s: 2.5, e: 5 }, "e", [{ o: A, s: 0, e: 2 }]), []);
+
+  // the text of what is covered is kept, in the order of time
+  let g = { s: 0, e: 5, src: "a", tr: "A", eng: "" };
+  mergeCovered(g, [{ s: 4.2, src: "c", tr: "C" }, { s: 2.5, src: "b", tr: "B", eng: "MyMemory" }], "e");
+  assert.equal(g.src, "a b c"); assert.equal(g.tr, "A B C"); assert.equal(g.eng, "MyMemory", "a weak translation stays marked");
+  g = { s: 1, e: 6, src: "b", tr: "" };
+  mergeCovered(g, [{ s: 0, src: "a", tr: "A" }], "s");
+  assert.equal(g.src, "a b"); assert.equal(g.tr, "A", "an empty text does not add spaces");
+  g = { s: 0, e: 5, src: "", tr: "" }; mergeCovered(g, [{ s: 1, src: "x", tr: "" }], "e"); assert.equal(g.src, "x");
+
+  // moving a whole caption: it stops at the neighbours
+  const others = [{ s: 0, e: 2 }, { s: 4.2, e: 6 }];
+  const mid = { s: 2.5, e: 4 };
+  assert.deepEqual(moveRange(mid, others, 10), [2, 4.2 - 1.5], "between A and C: from the end of A to where it still fits before C");
+  assert.deepEqual(moveRange({ s: 8, e: 9 }, others, 10), [6, 9], "after the last one: up to the end of the clip");
+  assert.deepEqual(moveRange({ s: 0, e: 1 }, [{ s: 3, e: 4 }], 10), [0, 2], "the first one starts at 0 at the earliest");
+  assert.deepEqual(moveRange({ s: 3, e: 4 }, [], 10), [0, 9], "alone: anywhere");
+  // an existing overlap does not trap the caption
+  const [lo, hi] = moveRange({ s: 1, e: 3 }, [{ s: 0, e: 2 }], 10);
+  assert.ok(lo <= 1 && hi >= lo);
+}
+console.log("CAPTIONS stretch passed");

@@ -33,6 +33,21 @@ const mk = [{ s: 0, e: 2, src: "Dobar dan svima." }, { s: 2.1, e: 4, src: "Kako 
 await C.translateSegs(mk, "bs", "en", async t => "Good day everyone. How are you today it is nice.");
 ok("translateSegs fills all", mk.every(g => g.tr.length > 0), JSON.stringify(mk));
 ok("translateSegs keeps all words", mk.map(g => g.tr).join(" ").split(" ").length >= 8);
+// 5b. each caption is sent on its own line and gets back its own line, so the meaning stays with the time it is heard
+{
+  const segs = [{ s: 0, e: 2, src: "Danas govorimo" }, { s: 2, e: 4, src: "o prijenosu signala" }, { s: 4, e: 6, src: "kroz ćeliju." }];
+  let sent = "";
+  await C.translateSegs(segs, "bs", "en", async x => { sent = x; return "Today we talk\nabout signal transmission\nthrough the cell."; });
+  ok("lines: the group is sent one caption per line", sent === "Danas govorimo\no prijenosu signala\nkroz ćeliju.", JSON.stringify(sent));
+  ok("lines: each caption gets exactly its own line", segs.map(g => g.tr).join("|") === "Today we talk|about signal transmission|through the cell.", JSON.stringify(segs));
+  const segs2 = segs.map(g => ({ ...g, tr: "" }));
+  await C.translateSegs(segs2, "bs", "en", async () => "Today we talk about signal transmission through the cell.");
+  ok("lines: a translator that drops the lines still fills every caption, in order", segs2.every(g => g.tr) && segs2.map(g => g.tr).join(" ") === "Today we talk about signal transmission through the cell.", JSON.stringify(segs2));
+  const segs3 = segs.map(g => ({ ...g, tr: "" }));
+  await C.translateSegs(segs3, "bs", "en", async () => "Today we talk\n\nabout signal transmission through the cell.");
+  ok("lines: a wrong number of lines falls back to dividing by length", segs3.every(g => g.tr) && segs3.map(g => g.tr).join(" ").replace(/\s+/g, " ") === "Today we talk about signal transmission through the cell.", JSON.stringify(segs3));
+  ok("lines: byLines keeps empty lines out", JSON.stringify(C.byLines(["a", "b"], [0, 1], "A\n\nB\n")) === '{"0":"A","1":"B"}');
+}
 // 6. misc
 ok("latin", C.toLatin("Здраво свима, љуљашка") === "Zdravo svima, ljuljaška", C.toLatin("Здраво свима, љуљашка"));
 ok("numbered", JSON.stringify(C.parseNumbered("1| Hi\n 2 | There\nnoise")) === '{"1":"Hi","2":"There"}');

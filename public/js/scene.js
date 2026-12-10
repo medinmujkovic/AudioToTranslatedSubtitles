@@ -13,8 +13,37 @@ const even = n => Math.max(2, Math.round(n / 2) * 2);
 export const FORMATS = { "9:16": [1080, 1920], "1:1": [1080, 1080], "4:5": [1080, 1350], "16:9": [1920, 1080] };
 export const FORMAT_IDS = ["original", ...Object.keys(FORMATS)];
 export const MAX_TEXTS = 12, MAX_TEXT_LEN = 300, MIN_BOX = 0.05;
-export const TEXT_ANIMS = ["none", "fade", "pop", "bounce", "zoom", "slide", "down"];
-export const BG_TYPES = ["color", "image", "video"];
+export const TEXT_ANIMS = ["none", "fade", "pop", "bounce", "zoom", "slide", "down", "type"];
+export const BG_TYPES = ["color", "image", "video", "clip"];
+// Colour filters of the video (a CSS/canvas filter string at full strength) and the slow camera move through the clip.
+export const FILTERS = {
+  none: "",
+  bright: "brightness(1.18) contrast(1.05)",
+  vivid: "saturate(1.55) contrast(1.12)",
+  warm: "sepia(0.32) saturate(1.25) hue-rotate(-8deg)",
+  cool: "saturate(1.1) hue-rotate(14deg) brightness(1.04)",
+  bw: "grayscale(1) contrast(1.15)",
+  film: "sepia(0.22) contrast(1.18) saturate(0.85) brightness(0.96)",
+  fade: "contrast(0.82) brightness(1.1) saturate(0.75)",
+};
+export const FILTER_IDS = Object.keys(FILTERS);
+export const KB_IDS = ["none", "in", "out"];
+// The filter string at a strength 0..1: every function is moved from its neutral value toward the full one.
+export function filterCss(id, amt = 1) {
+  const full = FILTERS[id] || ""; if (!full) return "";
+  const k = Math.max(0, Math.min(1, Number(amt)));
+  return full.replace(/([a-z-]+)\(([-\d.]+)(deg)?\)/g, (m, fn, v, deg) => {
+    const neutral = /^(brightness|contrast|saturate)$/.test(fn) ? 1 : 0;
+    const val = neutral + (parseFloat(v) - neutral) * k;
+    return fn + "(" + (+val.toFixed(3)) + (deg || "") + ")";
+  });
+}
+// How much the picture is enlarged at time t of a clip of length dur (1 = not at all). At most 12% over the clip.
+export function kbScale(kb, t, dur) {
+  if (kb !== "in" && kb !== "out") return 1;
+  const p = Math.max(0, Math.min(1, dur > 0 ? t / dur : 0));
+  return 1 + 0.12 * (kb === "in" ? p : 1 - p);
+}
 
 const COLOR = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 export const cleanColor = (c, d) => (typeof c === "string" && COLOR.test(c) ? c : d);
@@ -92,9 +121,9 @@ export function defaultScene(format = "original", srcW = 1920, srcH = 1080) {
   const ar = canvasAspect(format, srcW, srcH);
   return {
     v: 1, format,
-    bg: { type: "color", color: "#0b0e14", img: "", blur: 60, dim: 0.35 },
+    bg: { type: "color", color: "#0b0e14", img: "", blur: 60, dim: 0.35, clip: "" },
     box: fitBox("contain", ar, srcW / srcH), zoom: 1, px: 0, py: 0, radius: 0,
-    texts: [],
+    texts: [], fx: { filter: "none", amt: 1, kb: "none" },
   };
 }
 export function cleanScene(raw, srcW = 1920, srcH = 1080) {
@@ -109,12 +138,18 @@ export function cleanScene(raw, srcW = 1920, srcH = 1080) {
       type: BG_TYPES.includes(bg.type) ? bg.type : "color",
       color: cleanColor(bg.color, "#0b0e14"), img: cleanId(bg.img),
       blur: clamp(num(bg.blur, 60), 0, 100), dim: clamp(num(bg.dim, 0.35), 0, 0.9),
+      clip: String(bg.clip || "").slice(0, 200),
     },
     box: { x: clamp(num(b.x, 0.5), 0, 1), y: clamp(num(b.y, 0.5), 0, 1), w, h },
     zoom: clamp(num(r.zoom, 1), 1, 4), px: clamp(num(r.px, 0), -1, 1), py: clamp(num(r.py, 0), -1, 1),
     radius: clamp(num(r.radius, 0), 0, 0.5),
     texts: (Array.isArray(r.texts) ? r.texts : []).slice(0, MAX_TEXTS).map(cleanText),
+    fx: cleanFx(r.fx),
   };
+}
+export function cleanFx(f) {
+  f = f && typeof f === "object" ? f : {};
+  return { filter: FILTER_IDS.includes(f.filter) ? f.filter : "none", amt: clamp(num(f.amt, 1), 0, 1), kb: KB_IDS.includes(f.kb) ? f.kb : "none" };
 }
 // Changing the format starts the box again from "contain", but keeps the background, the texts and the rounding.
 export function withFormat(scene, format, srcW, srcH) {
@@ -127,7 +162,8 @@ export function isIdentity(scene) {
   const b = scene.box;
   return scene.format === "original" && !(scene.texts && scene.texts.length) && !!b &&
     Math.abs(b.x - 0.5) < 1e-6 && Math.abs(b.y - 0.5) < 1e-6 && Math.abs(b.w - 1) < 1e-6 && Math.abs(b.h - 1) < 1e-6 &&
-    scene.zoom === 1 && !scene.px && !scene.py && !scene.radius;
+    scene.zoom === 1 && !scene.px && !scene.py && !scene.radius &&
+    !(scene.fx && ((scene.fx.filter && scene.fx.filter !== "none") || (scene.fx.kb && scene.fx.kb !== "none")));
 }
 
 // Where the box is on a canvas of W x H pixels (integers, so that edges are sharp).

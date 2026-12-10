@@ -4,7 +4,7 @@ import {
   boxRect, cropRect, moveBox, resizeBox, alignBox, snapTo, newText, cleanText, textVisible, wrapLines,
   cleanColor, cleanFont, fromTemplate, toTemplate, MAX_TEXTS, MAX_TEXT_LEN,
 } from "../public/js/scene.js";
-import { captionZone, captionXRange, ZONE_W, MIN_ZONE_W } from "../public/js/render.js";
+import { captionZone, captionXRange, captionInAppZone, ZONE_W, MIN_ZONE_W } from "../public/js/render.js";
 
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) <= e, `${a} is not near ${b}`);
 
@@ -145,6 +145,14 @@ assert.notEqual(tpl, s916, "a template is a copy");
     assert.ok(z.cx >= slo * W - 1e-6 && z.cx <= shi * W + 1e-6);
   }
   assert.ok(captionXRange({ ...base, safe: SAFE })[1] < captionXRange(base)[1], "the right limit is nearer with the side buttons");
+  // by default the captions stay above the app's bottom band; moved by the person (yFree) they go lower, and the band only warns
+  const low = { ...base, safe: SAFE, bottom: 6 };
+  const zLock = captionZone(W, H, low, null), zFree = captionZone(W, H, { ...low, yFree: true }, null);
+  assert.ok(zLock.cy + zLock.h / 2 <= H * (1 - SAFE.b) + 1, "not moved by the person: above the band");
+  assert.ok(zFree.cy > zLock.cy + H * 0.2, "moved by the person: as low as they put it");
+  near(zFree.cy, H - H * 0.06 - zFree.h / 2);
+  assert.equal(captionInAppZone(W, H, low), false); assert.equal(captionInAppZone(W, H, { ...low, yFree: true }), true);
+  assert.equal(captionInAppZone(W, H, { ...base, yFree: true, bottom: 6 }), false, "no platform zone, no warning");
 }
 
 console.log("SCENE tests passed");
