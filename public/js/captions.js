@@ -109,6 +109,27 @@ export function moveRange(g, others, total) {
   return [lo, Math.max(lo, hi)];
 }
 
+// Moving a whole caption pushes the neighbours in the way (keeping their lengths and order) instead of stopping at them.
+// g0: {s, e} where the caption was; a: its new start; others: [{s, e}] the other captions; total: the length of the video.
+// Returns { a, moves: [{ i, s, e }] }: the start actually possible and the new times of the pushed captions (index into others).
+export function pushMove(g0, a, others, total) {
+  const len = Number(g0.e) - Number(g0.s), s0 = Number(g0.s);
+  const idx = others.map((o, i) => i);
+  const after = idx.filter(i => Number(others[i].s) >= s0 - 1e-6).sort((x, y) => others[x].s - others[y].s);
+  const before = idx.filter(i => Number(others[i].s) < s0 - 1e-6).sort((x, y) => others[y].s - others[x].s);
+  // how far the chain can go: the captions after need room up to the end, the ones before down to 0
+  const roomR = total - after.reduce((n, i) => n + (others[i].e - others[i].s), 0) - len;
+  const roomL = before.reduce((n, i) => n + (others[i].e - others[i].s), 0);
+  a = Math.max(roomL, Math.min(a, roomR));
+  a = Math.max(0, Math.min(a, total - len));
+  const moves = [];
+  let cur = a + len;
+  for (const i of after) { const o = others[i], l = o.e - o.s; const ns = Math.max(Number(o.s), cur); if (ns !== Number(o.s)) moves.push({ i, s: +ns.toFixed(3), e: +(ns + l).toFixed(3) }); cur = ns + l; }
+  cur = a;
+  for (const i of before) { const o = others[i], l = o.e - o.s; const ne = Math.min(Number(o.e), cur); if (ne !== Number(o.e)) moves.push({ i, s: +(ne - l).toFixed(3), e: +ne.toFixed(3) }); cur = ne - l; }
+  return { a: +a.toFixed(3), moves };
+}
+
 // Fixes what can be fixed without touching the words: overlaps, too short and too fast captions.
 // Never changes the text, never moves a caption's start later than it was, never makes two captions overlap.
 // Returns a NEW list (sorted by start) and a summary; the input is left as it was, so the caller can show it and undo.

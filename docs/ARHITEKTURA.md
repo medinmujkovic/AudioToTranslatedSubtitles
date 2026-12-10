@@ -123,3 +123,13 @@ Ako `/api/health` nije dostupan (stariji raspored), stranica traži odvojene Wor
 * Dugi snimci: `readSound` (mediabunny, MPL-2.0, `js/vendor/mediabunny.min.mjs`) čita fajl u komadima i dekodira samo traženi dio, pravo u traženu brzinu uzorkovanja (`makeResampler`). Za prepoznavanje se cijeli snimak drži kao 16 kHz mono (oko 115 MB po satu), a za izvoz samo dijelovi klipa kao 48 kHz stereo (oko 23 MB po minuti). Ako preglednik ne može dekodirati fajl na ovaj način, koristi se stari `decodeAudioData`, ali samo do 1,2 GB.
 * Grupni izvoz: označeni prijedlozi se otvaraju jedan za drugim (`S.quietOpen` preskače pitanja), dobiju titlove i izvoze se postavkama zadnjeg izvoza (`SET.lastEx`, `exportVideo`).
 * Granice koje aplikacija navodi (snimak do oko 3 sata, klip do 30 minuta) su procjene iz potrošnje memorije iznad, nisu izmjerene na slabijem računaru.
+
+## v26: navigacija, trake slike i zvuka, efekti
+
+* Navigacija: svaka promjena ekrana je korak u historiji preglednika (`history.pushState` u `showView`), pa dugme Nazad vodi na prethodni ekran. `popstate` vraća ekran; Naprijed u uređivač ponovo otvara zadnji klip (`S.lastEd`). Klik na naziv aplikacije (`#brandHome`) vodi na početak.
+* Prvo pokretanje (`FIRST_RUN`: ništa nije sačuvano): prozor za jezik, pa obilazak početnog ekrana. Dio obilaska za uređivač se pokaže jednom, kad se uređivač prvi put otvori (`SET.touredEd`).
+* Ime koje korisnik da snimku čuva se u `ss_titles` (ključ: ime fajla i trajanje), a sačuvani rad ostaje pod pravim imenom fajla. `baseName()` daje ime izvezenih fajlova.
+* `features/audiofx.js`: `S.av = {aud, pic, gain, fin, fout, norm, music}`. Red Slika i red Zvuk na vremenskoj liniji imaju svoje rubove (`dragAv`). Pregled mijenja `vid.volume` (najviše 100 %), a izvoz u `finishSound` primjenjuje cijelu obradu (`processSound`: jačina do 300 %, pojačavanje i stišavanje, ujednačavanje, muzika u krug koja se stiša pod titlovima, meko ograničenje). Stariji način izvoza (MediaRecorder) zadržava samo jačinu.
+* Muzika se ne sprema u preglednik (kao pozadinski video); poslije ponovnog otvaranja projekta treba je dodati opet.
+* `scene.crop {l, t, r, b}` reže rubove snimka prije smještanja u okvir (`cropRect`). `scene.fx` ima ulaz i izlaz slike (`vin`, `vout`, `vdur`, `vidAnim`), vinjetu, zrno i podrhtavanje (`drawOverlays`, `shakeAt`) i 6 novih filtera. Tekstovi imaju izlaznu animaciju (`out`, `textOut`).
+* Titl na slici: klik ga označi (okvir i ručke ostaju vidljivi), ugao mijenja veličinu slova a sredina titla ostaje na mjestu, bočne ručke mijenjaju broj slova u redu. Pomjeranje cijelog titla na vremenskoj liniji gura susjede (`Cap.pushMove`) umjesto da stane.

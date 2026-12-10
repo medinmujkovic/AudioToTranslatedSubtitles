@@ -550,3 +550,87 @@ label b[id$="V"]{display:none}
 .brow{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--pan2);font-size:13px}
 .brow span:first-child{flex:1}.brow.bad{border-color:var(--bad)}
 .brow a.btn{display:inline-flex;align-items:center;gap:6px;text-decoration:none}
+/* v26: home logo, editable file name, welcome window */
+button.brand{background:none;border:0;color:inherit;font:inherit;cursor:pointer;padding:4px 8px;border-radius:10px;display:flex;align-items:center;gap:8px}
+button.brand:hover{background:var(--pan2)}
+#fileName{display:flex;align-items:center;gap:4px;cursor:text;min-width:0}
+#fileName .fn-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-bottom:1px dashed transparent}
+#fileName:hover .fn-t{border-bottom-color:var(--mu2)}
+#fileName .fn-pen{opacity:0;color:var(--mu);transition:opacity .15s}#fileName:hover .fn-pen{opacity:1}
+#fileName .fn-x{white-space:nowrap;font-size:12px}
+.fn-in{background:var(--field);border:1px solid var(--ac);border-radius:8px;padding:3px 8px;color:var(--tx);font:inherit;width:min(340px,40vw)}
+.welcome{width:min(440px,94vw);text-align:center}
+.welcome .wlogo{display:inline-grid;place-items:center;width:60px;height:60px;border-radius:18px;background:var(--ac);color:var(--on-ac);margin:4px auto 8px}
+.welcome h2{margin:0 0 4px}
+.wlangs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
+.wl{display:flex;flex-direction:column;gap:3px;padding:14px;border-radius:14px;border:1.5px solid var(--line2);background:var(--pan2);color:var(--tx);cursor:pointer;text-align:left;font:inherit}
+.wl span{font-size:12px;color:var(--mu)}.wl.on{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 14%,var(--pan2))}
+/* v26: filters of the clip suggestions */
+.cfilters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0 12px}
+.seg.sm{gap:4px}.seg.sm button{flex:0 0 auto;padding:5px 10px;font-size:12px;border-radius:999px;color:var(--mu);cursor:pointer}
+.seg.sm button.on{background:var(--ac);border-color:var(--ac);color:var(--on-ac);font-weight:600}
+.chk.sm{font-size:12.5px;display:flex;gap:6px;align-items:center}
+.cfq{flex:1 1 180px;min-width:140px;background:var(--field);border:1px solid var(--line);border-radius:999px;padding:6px 12px;color:var(--tx);font:inherit;font-size:12.5px}
+/* v26: AI card */
+.aicard{border:1px solid color-mix(in srgb,var(--ac) 45%,var(--line));background:linear-gradient(135deg,color-mix(in srgb,var(--ac) 14%,var(--pan2)),var(--pan2));border-radius:14px;padding:12px;margin-bottom:12px}
+.aihead{display:flex;gap:10px;align-items:flex-start;margin-bottom:10px}.aihead b{font-size:14px}
+.aiic{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:10px;background:var(--ac);color:var(--on-ac);flex:0 0 auto}
+.aibtns{display:flex;flex-wrap:wrap;gap:6px}
+.act.ai{border-color:color-mix(in srgb,var(--ac) 55%,var(--line));color:var(--tx)}
+/* v26: speech engine cards */
+.engpick{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0 8px}
+.engpick button{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:10px;row-gap:2px;text-align:left;padding:10px 12px;border-radius:12px;border:1.5px solid var(--line);background:var(--pan2);color:var(--tx);cursor:pointer;font:inherit}
+.engpick button>span{grid-row:1/3;display:grid;place-items:center;width:32px;height:32px;border-radius:9px;background:var(--field);color:var(--mu)}
+.engpick button b{font-size:13px}.engpick button small{font-size:11.5px;color:var(--mu);line-height:1.35}
+.engpick button.on{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 12%,var(--pan2))}
+.engpick button.on>span{background:var(--ac);color:var(--on-ac)}
+.engsub{border:1px solid var(--line);border-radius:12px;padding:10px 12px 2px;margin:8px 0;background:var(--pan2)}
+.engsub h4{margin:0 0 8px;font-size:13px;color:var(--mu);text-transform:uppercase;letter-spacing:.04em}
+/* v26: usage meter in the header */
+.usepill{display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:var(--pan2);color:var(--mu);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
+.usepill .up-ic{color:var(--ok,#3ecf8e);display:inline-flex}
+.usepill .up-bar{width:46px;height:5px;border-radius:3px;background:var(--field);overflow:hidden}
+.usepill .up-bar i{display:block;height:100%;background:var(--ok,#3ecf8e);border-radius:3px;transition:width .5s ease}
+.usepill.warn .up-bar i,.usepill.warn .up-ic{background:#f5b83d;color:#f5b83d}.usepill.warn .up-ic{background:none}
+.usepill.bad .up-bar i{background:var(--bad)}.usepill.bad .up-ic{color:var(--bad)}
+.usepill.bump{animation:upBump .6s ease}
+@keyframes upBump{0%{transform:scale(1)}30%{transform:scale(1.08);border-color:var(--ac)}100%{transform:scale(1)}}
+/* v26: the file name keeps room in the header; on narrower screens the header buttons show only their icons (the name stays in the tooltip) */
+#fileName.fname{flex:1 1 200px;min-width:170px}
+@media(max-width:1400px){header .ib.lab>span:not([data-ic]){display:none}header .usepill .up-t{display:none}}
+/* v26: picture and sound rows on the timeline */
+#tl{height:186px}
+.tlb.pic{top:80px;height:18px;background:color-mix(in srgb,#60a5fa 55%,var(--pan2));cursor:grab}
+.tlb.aud{top:100px;height:18px;background:color-mix(in srgb,#34d399 50%,var(--pan2));cursor:grab}
+.tlb.pic.own,.tlb.aud.own{box-shadow:inset 0 0 0 1.5px #fff9}
+.tlb.aud.muted{background:repeating-linear-gradient(135deg,#34d39944 0 5px,transparent 5px 10px)}
+.tlb .tlbl{position:absolute;left:8px;top:0;line-height:18px;font-size:10.5px;color:#0b0e14;font-weight:700;white-space:nowrap;pointer-events:none;overflow:hidden;max-width:calc(100% - 14px)}
+.tlb.cap{top:120px}.tlb.cov{top:142px}.tlb.txt{top:164px}
+.tllabels .lp,.tllabels .la{height:18px;line-height:18px;margin-top:2px}
+.tllabels .lp{border-left-color:#60a5fa}.tllabels .la{border-left-color:#34d399}
+/* v26: sound panel */
+.musicrow{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--pan2);margin-bottom:10px}
+.musicrow b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}.musicrow .mi{color:var(--ac);display:inline-flex}
+/* v26: picture in/out tiles: a small frame that plays the animation */
+.vanv{position:relative;display:grid!important;place-items:center;background:#0b0e14;overflow:hidden}
+.vanv i{display:block;width:62%;height:62%;border-radius:4px;background:linear-gradient(135deg,#60a5fa,#a78bfa)}
+.vanv-fade i{animation:vaFade 1.8s ease-out infinite}.vanv-zoom i{animation:vaZoom 1.8s ease-out infinite}.vanv-slide i{animation:vaSlide 1.8s ease-out infinite}
+.vanv-pop i{animation:vaPop 1.8s ease-out infinite}.vanv-blur i{animation:vaBlur 1.8s ease-out infinite}
+.vanv.rev i{animation-direction:reverse}
+@keyframes vaFade{0%{opacity:0}45%,100%{opacity:1}}
+@keyframes vaZoom{0%{opacity:0;transform:scale(1.5)}45%,100%{opacity:1;transform:scale(1)}}
+@keyframes vaSlide{0%{opacity:0;transform:translateY(60%)}45%,100%{opacity:1;transform:none}}
+@keyframes vaPop{0%{opacity:0;transform:scale(.6)}30%{opacity:1;transform:scale(1.12)}45%,100%{transform:scale(1)}}
+@keyframes vaBlur{0%{opacity:0;filter:blur(6px)}45%,100%{opacity:1;filter:none}}
+.anv.rev>span{animation-direction:reverse!important}
+.tiles.ttiles{grid-template-columns:repeat(4,1fr)}
+.tile.sm .sw{height:34px}.tile.sm{font-size:11px}
+/* v26: the caption frame stays visible once the caption is clicked, so the handles can be reached; side handles change the line width */
+#subWrap.sel #subFx{display:block}
+#subFx i.side{width:8px;height:22px;border-radius:5px;top:50%;margin-top:-11px;cursor:ew-resize}
+#subFx i[data-c=w]{left:-7px}#subFx i[data-c=e]{right:-7px}
+#subFx i{width:14px;height:14px}
+/* v26: the clip handles only cover the ruler and the recording row, so the edges of the rows below can be grabbed at the clip start and end */
+.thandle{bottom:auto;height:78px}
+.tile .sw.vanv{background:#0b0e14;filter:none}
+.tile .sw.vanv i{background:linear-gradient(135deg,#f59e0b,#ec4899 55%,#6366f1)}

@@ -141,7 +141,7 @@ def row(pg, i):
 
 def reveal_all(pg):
     """the settings are in sections now; the older checks need all fields reachable"""
-    pg.evaluate("document.querySelectorAll('#mdSettings .setsec').forEach(x => { x.hidden = false; })")
+    pg.evaluate("document.querySelectorAll('#mdSettings .setsec, #mdSettings .engsub').forEach(x => { x.hidden = false; })")
 
 GROQ_WORDS = "Groq prepoznaje ovu rečenicu veoma dobro".split()
 def groq_route(route, request):
@@ -363,7 +363,7 @@ with sync_playwright() as p:
     pg.wait_for_selector("#editor:not([hidden])", timeout=20000); wait_idle(pg)
     S3 = pg.evaluate("({tr: __ss.segs.map(g=>g.tr), src: __ss.segs.map(g=>g.src)})")
     check("source text kept, no translation", all(t == "" for t in S3["tr"]) and all(s for s in S3["src"]), S3)
-    check("failure note visible with manual hint", pg.is_visible("#trNote") and "Claude" in pg.inner_text("#trNote"), pg.inner_text("#trNote"))
+    check("failure note visible with manual hint", pg.is_visible("#trNote") and "AI chat" in pg.inner_text("#trNote"), pg.inner_text("#trNote"))
     check("ghost captions still shown (source text)", pg.evaluate("__ss.cues.length") >= 1 and pg.evaluate("__ss.cues.every(c=>c.ghost)"))
     check("v17: export is allowed without captions (picture only)", not pg.is_disabled("#btnExport"))
     pg.evaluate("document.querySelector('#p-lines details').open = true")
@@ -502,7 +502,7 @@ with sync_playwright() as p:
     def set_ui(pg, **kw):
         pg.click("#btnSettings"); reveal_all(pg)
         for k, v in kw.items():
-            if k == "asr": pg.select_option("#setAsr", v)
+            if k == "asr": pg.click("#engPick [data-v=%s]" % v); reveal_all(pg)
             else: pg.fill("#" + k, v)
         pg.click("[data-close=mdSettings]")
     def run_file(pg):
@@ -798,9 +798,9 @@ with sync_playwright() as p:
     vis = pg.evaluate("[...document.querySelectorAll('#mdSettings .setsec')].filter(x => !x.hidden).map(x => x.dataset.sec)")
     check("v16: settings open on the speech recognition section only", vis == ["asr"], vis)
     check("v16: the engine card with four pills is in the settings", pg.locator("#setEng .pills .pill").count() == 4)
-    pg.select_option("#setAsr", "auto"); time.sleep(0.2)
+    pg.click("#engPick [data-v=auto]"); time.sleep(0.2)
     check("v16: automatic mode is named on the card", "automatski" in pg.inner_text("#setEng h3").lower() and "automatski" in pg.inner_text("#homeEng h3").lower(), pg.inner_text("#setEng h3"))
-    pg.select_option("#setAsr", "cloudflare"); time.sleep(0.2)
+    pg.click("#engPick [data-v=cloudflare]"); time.sleep(0.2)
     check("v16: a manual choice is named on the card", "ručni izbor" in pg.inner_text("#setEng h3").lower() and "Cloudflare" in pg.inner_text("#setEng h3"), pg.inner_text("#setEng h3"))
     pg.click("#setNav button[data-sec=tr]")
     check("v16: the translation section shows the Gemini key field", pg.is_visible("#setGKey") and not pg.is_visible("#setGroqKey"))
@@ -867,7 +867,7 @@ with sync_playwright() as p:
     pg = new_page()
     pg.set_input_files("#fileIn", ROOT + "/tests/test.webm")
     pg.wait_for_selector("#chooseView:not([hidden])", timeout=15000)
-    check("v17: after a file is chosen the chooser asks what to make", pg.is_visible("#chWhole") and pg.is_visible("#chFind") and pg.is_visible("#chRange"))
+    check("v17: after a file is chosen the chooser asks what to make", pg.is_visible("#chWhole") and pg.is_visible("#chFind") and pg.locator("#chRange").count() == 0)
     pg.set_checked("#chAuto", False)
     pg.click("#chWhole")
     pg.wait_for_selector("#editor:not([hidden])", timeout=20000); time.sleep(1.0)
@@ -952,7 +952,7 @@ with sync_playwright() as p:
     tb = pg.locator("#sceneUi .bx.text").bounding_box(); y0 = pg.evaluate("__ss.scene.texts[0].y")
     pg.mouse.move(tb["x"] + tb["width"] / 2, tb["y"] + tb["height"] / 2); pg.mouse.down(); pg.mouse.move(tb["x"] + tb["width"] / 2, tb["y"] + tb["height"] / 2 + 60, steps=6); pg.mouse.up(); time.sleep(0.3)
     check("v17: dragging the text moves it down", pg.evaluate("__ss.scene.texts[0].y") > y0 + 0.03, (y0, pg.evaluate("__ss.scene.texts[0].y")))
-    pg.select_option("#txAnim", "pop"); time.sleep(0.2)
+    pg.click("#txAnimT [data-ta=pop]"); time.sleep(0.2)
     check("v17: the animation choice is stored", pg.evaluate("__ss.scene.texts[0].anim") == "pop")
     pg.fill("#txText", "Naslov predavanja"); time.sleep(0.3)
     # scene template save and apply
@@ -1231,7 +1231,7 @@ with sync_playwright() as p:
     check("dd: a caption shows at 1 s", bool(b0) and b0["width"] > 10, b0)
     cx, cy = ctr(b0)
     pg.mouse.move(cx, cy)
-    check("dd: pointing at the caption shows a frame with four corner handles", pg.evaluate("getComputedStyle(document.querySelector('#subFx')).display") == "block" and pg.locator("#subFx i").count() == 4)
+    check("dd: pointing at the caption shows a frame with four corner and two side handles", pg.evaluate("getComputedStyle(document.querySelector('#subFx')).display") == "block" and pg.locator("#subFx i").count() == 6)
     pg.mouse.down(); pg.mouse.move(cx - 80, cy - 60, steps=6); pg.mouse.up(); time.sleep(0.7)
     st1 = st_of(); b1 = sb()
     check("dd: dragging the caption moves it sideways and up", st1["x"] is not None and st1["x"] < 0.5 and st1["b"] > st0["b"] + 5 and ctr(b1)[0] < cx - 40 and b1["y"] < b0["y"] - 30, (st0, st1, b0, b1))
@@ -1256,7 +1256,7 @@ with sync_playwright() as p:
     h = pg.locator("#subFx i[data-c=nw]").bounding_box(); hx, hy = ctr(h)
     pg.mouse.move(hx, hy); pg.mouse.down(); pg.mouse.move(hx + 60, hy + 30, steps=6); pg.mouse.up(); time.sleep(0.7)
     size2 = st_of()["s"]
-    check("dd: dragging a corner inwards makes them smaller, never below the smallest size", size2 < size1 - 0.3 and size2 >= 2, (size1, size2))
+    check("dd: dragging a corner inwards makes them smaller, never below the smallest size", size2 < size1 - 0.3 and size2 >= 1.2, (size1, size2))
     pg.click("#btnUndo"); time.sleep(0.4)
     check("dd: Undo takes the resize back", abs(st_of()["s"] - size1) < 0.05, (st_of(), size1))
     pg.dblclick("#sub"); time.sleep(0.7)
@@ -1358,16 +1358,17 @@ with sync_playwright() as p:
     n3 = S2()
     check("dd: the start edge pulled over the whole caption before it joins them, its text goes in front", len(n3) == 3 and n3[0][2].startswith(texts0[0]) and texts0[1] in n3[0][2] and n3[0][2].index(texts0[0]) < n3[0][2].index(texts0[1]) and n3[0][1] >= n0[1][1] - 0.03, n3)
     pg2.click("#btnUndo"); time.sleep(0.5)
-    # a whole caption stops at its neighbours
+    # v26: a whole caption pushes its neighbours (they keep their length and order) instead of stopping at them
     b = pg2.locator("#tlBlocks .tlb.cap").nth(2).bounding_box(); x, y = ctr(b)
     pg2.mouse.move(x, y); pg2.mouse.down(); pg2.mouse.move(x - dx(0, 6), y, steps=10); pg2.mouse.up(); time.sleep(0.7)
     n4 = S2()
-    check("dd: moving a caption to the left stops where the one before it ends", len(n4) == 4 and abs(n4[2][0] - n0[1][1]) < 0.03 and abs((n4[2][1] - n4[2][0]) - (n0[2][1] - n0[2][0])) < 0.02 and [g[0] for g in n4][:2] == [n0[0][0], n0[1][0]], n4)
+    L = lambda g: g[1] - g[0]
+    check("v26: moving a caption to the left pushes the one before it, no overlap, lengths kept", len(n4) == 4 and n4[2][0] < n0[2][0] - 0.2 and all(n4[i][1] <= n4[i + 1][0] + 0.011 for i in range(3)) and all(abs(L(n4[i]) - L(n0[i])) < 0.02 for i in range(4)), n4)
     pg2.mouse.move(*ctr(pg2.locator("#tlBlocks .tlb.cap").nth(2).bounding_box())); 
     b = pg2.locator("#tlBlocks .tlb.cap").nth(2).bounding_box(); x, y = ctr(b)
     pg2.mouse.down(); pg2.mouse.move(x + dx(0, 6), y, steps=10); pg2.mouse.up(); time.sleep(0.7)
     n5 = S2()
-    check("dd: moving it to the right stops where the next one starts", len(n5) == 4 and n5[2][1] <= n0[3][0] + 0.03 and n5[2][0] > n4[2][0] + 0.2, n5)
+    check("v26: moving it to the right pushes the next one, no overlap", len(n5) == 4 and n5[2][0] > n4[2][0] + 0.2 and all(n5[i][1] <= n5[i + 1][0] + 0.011 for i in range(3)) and all(abs(L(n5[i]) - L(n0[i])) < 0.02 for i in range(4)), n5)
     check("dd: no page errors while stretching", not [e for e in pg2.errors if not e.startswith("console:")], pg2.errors)
     pg2.context.close()
     check("dd: no page errors while dragging", not [e for e in pg.errors if not e.startswith("console:")], pg.errors)
@@ -1389,7 +1390,7 @@ with sync_playwright() as p:
     # the clip is made 10 s longer by dragging its end: only the new part is recognized and translated
     n_calls = len(STATE["asrcalls"]); last0 = max(g[1] for g in e0["segs"])
     tb = pg.locator("#tl").bounding_box(); D = e0["v"]["dur"]
-    hx = tb["x"] + e0["trim"]["b"] / D * tb["width"]; hy = tb["y"] + tb["height"] / 2
+    hx = tb["x"] + e0["trim"]["b"] / D * tb["width"]; hy = tb["y"] + 40     # v26: the clip handles cover the ruler and the recording row
     pg.mouse.move(hx, hy); pg.mouse.down(); pg.mouse.move(hx + 6 / D * tb["width"], hy, steps=12); pg.mouse.up()
     time.sleep(0.8); wait_idle(pg, 90000); time.sleep(0.5)
     e1 = E()
@@ -1415,14 +1416,14 @@ with sync_playwright() as p:
     # effects and a caption animation, then the export
     pg.click(".tabs button[data-tab=frame]"); acc(pg, "format"); pg.click("#fmtSeg button[data-f='9:16']"); time.sleep(0.4)
     pg.click(".tabs button[data-tab=fx]"); time.sleep(0.3)
-    check("e2e: the effects panel shows 8 filters", pg.locator("#fxFilters .tile").count() == 8)
+    check("v26: the effects panel shows 14 filters and 6 picture animations each for in and out", pg.locator("#fxFilters .tile").count() == 14 and pg.locator("#fxVin .tile").count() == 6 and pg.locator("#fxVout .tile").count() == 6)
     pg.click("#fxFilters [data-flt=warm]"); pg.click("#fxKb button[data-kb=in]")
     # v25: caption animations are in Captions > Look and animation, as 10 moving tiles
     pg.click("#rail [data-tab=lines]"); pg.click("#capSeg [data-tab=look]"); time.sleep(0.3)
     check("e2e: Look and animation shows 10 caption animations", pg.locator("#fxAnims .tile").count() == 10, pg.locator("#fxAnims .tile").count())
     pg.click("#fxAnims [data-anim=type]"); time.sleep(0.3)
     sc = pg.evaluate("__ss.scene.fx"); st_anim = pg.evaluate("__ss.style.anim")
-    check("e2e: filter, camera move and typing animation are set", sc == {"filter": "warm", "amt": 1, "kb": "in"} and st_anim == "type", (sc, st_anim))
+    check("e2e: filter, camera move and typing animation are set", {k: sc[k] for k in ("filter", "amt", "kb")} == {"filter": "warm", "amt": 1, "kb": "in"} and st_anim == "type", (sc, st_anim))
     pg.click("#btnExport"); time.sleep(0.2)
     pg.evaluate("document.querySelector('#exSize').value = '480'")
     pg.click("#doExport")
@@ -1442,8 +1443,8 @@ with sync_playwright() as p:
     # ---- the editor: icon rail, toolbar, shortcuts, right-click menus, captions lower than the app zone, background picture
     STATE["asr"] = "ok"
     pg = run_clip("#nochrome")
-    check("v25: the icon rail has six panels (style is inside Captions) and only one is open", pg.locator("#rail button").count() == 6 and pg.locator(".right .panel:not([hidden])").count() == 1)
-    for tab in ("lines", "look", "text", "frame", "fx", "bg", "hide"):
+    check("v26: the icon rail has seven panels (style is inside Captions, Sound is new) and only one is open", pg.locator("#rail button").count() == 7 and pg.locator(".right .panel:not([hidden])").count() == 1)
+    for tab in ("lines", "look", "text", "frame", "fx", "audio", "bg", "hide"):
         pg.click(".tabs button[data-tab=%s]" % tab); time.sleep(0.15)
         if not pg.is_visible("#p-" + tab): check("v21: rail opens " + tab, False)
     check("v21: every rail button opens its panel", True)
@@ -1626,6 +1627,67 @@ with sync_playwright() as p:
     names = pg.eval_on_selector_all("#batchList a", "e => e.map(a => a.download)")
     check("v25: batch export makes one video per clip, named by its start", len(names) == 2 and len(set(names)) == 2, names)
     check("v25: no page errors in the batch", not [e for e in pg.errors if not e.startswith("console:")], pg.errors)
+    pg.context.close()
+    # ---- v26: Back and Home, renaming, clip filters, AI card, engine cards, usage meter, sound rows and panel, crop, caption handles, title animations
+    STATE["asr"] = "ok"
+    pg = run_clip("")
+    pg.go_back(); time.sleep(0.5)
+    check("v26: the browser's Back goes to the previous screen, not out of the app", pg.evaluate("__ss.view") == "choose" and "127.0.0.1" in pg.url, pg.evaluate("__ss.view"))
+    pg.go_forward(); time.sleep(0.8)
+    check("v26: Forward opens the same clip again", pg.evaluate("__ss.view") == "editor" and pg.evaluate("__ss.segs.length") > 0)
+    pg.click("#fileName .fn-t"); pg.fill(".fn-in", "Moje predavanje"); pg.keyboard.press("Enter"); time.sleep(0.2)
+    check("v26: a click on the file name renames it", "Moje predavanje" in pg.inner_text("#fileName"))
+    check("v26: the AI card is visible in Captions", pg.is_visible("#aiCard") and pg.is_visible("#aiFix") and pg.is_visible("#aiChat"))
+    check("v26: the usage meter is in the header", pg.is_visible("#usePill"))
+    pg.click("#btnSettings"); time.sleep(0.2)
+    check("v26: the speech engine is chosen with four cards", pg.locator("#engPick button").count() == 4)
+    pg.click("#engPick [data-v=browser]"); time.sleep(0.2)
+    check("v26: only the settings of the chosen engine show", pg.is_visible("#setModel") and not pg.is_visible("#setGroqKey"))
+    pg.click("[data-close=mdSettings]")
+    pg.click("#rail [data-tab=audio]"); time.sleep(0.2)
+    pg.evaluate("(()=>{const e=document.querySelector('#auGain'); e.value='1.5'; e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true}))})()")
+    pg.set_input_files("#auMusicIn", ROOT + "/tests/test.webm"); time.sleep(0.4)
+    b = pg.locator(".tlb.aud .hl").bounding_box(); tlb = pg.locator("#tl").bounding_box()
+    pg.mouse.move(b["x"] + 2, b["y"] + 5); pg.mouse.down(); pg.mouse.move(b["x"] + tlb["width"] * 0.25, b["y"] + 5, steps=5); pg.mouse.up(); time.sleep(0.3)
+    av = pg.evaluate("__ss.av")
+    check("v26: the Sound row has its own edges (the sound starts later), the volume and the music are set", av["aud"] and av["aud"][0] > 2 and av["gain"] == 1.5 and av["music"] and pg.evaluate("__ss.trim.a") < 0.1, av)
+    pg.click("#rail [data-tab=frame]"); pg.evaluate("document.querySelector('[data-acc=crop]').open = true"); pg.click("#cropPre [data-cp=sq]"); time.sleep(0.2)
+    check("v26: the square crop cuts the long side of the picture", pg.evaluate("__ss.scene.crop.t") > 0.1 and pg.evaluate("__ss.scene.crop.l") == 0, pg.evaluate("__ss.scene.crop"))
+    pg.click("#rail [data-tab=fx]"); pg.click("#fxVin [data-va=zoom]"); pg.evaluate("(()=>{const e=document.querySelector('#fxGrain'); e.value='0.6'; e.dispatchEvent(new Event('input',{bubbles:true}))})()")
+    check("v26: picture in animation and grain are set", pg.evaluate("__ss.scene.fx.vin") == "zoom" and pg.evaluate("__ss.scene.fx.grain") == 0.6)
+    pg.click("#btnExport"); time.sleep(0.2); pg.click("#exWhat [data-v=without]"); pg.evaluate("document.querySelector('#exSize').value = '480'")
+    pg.click("#doExport"); pg.wait_for_selector("#exResult:not([hidden])", timeout=120000)
+    data = pg.evaluate("fetch(document.querySelector('#exLink').href).then(r=>r.arrayBuffer()).then(b=>Array.from(new Uint8Array(b)))")
+    out6 = OUT + "/v26.mp4"; open(out6, "wb").write(bytes(data))
+    vol = lambda ss: float(re.search(r"mean_volume: (-?[\d.]+)", subprocess.run(["ffmpeg", "-hide_banner", "-ss", ss, "-t", "1", "-i", out6, "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True).stderr).group(1))
+    v0, v1 = vol("0.5"), vol("6")
+    check("v26: before the Sound range only the quiet music is heard, after it the voice is loud", v0 < v1 - 10, (v0, v1))
+    pg.click("#exResult [data-close=mdExport]")
+    # the caption: a click keeps its frame, a corner makes the letters larger and the middle stays, a side changes the line width
+    pg.click("#rail [data-tab=lines]"); pg.click(".tlb.cap >> nth=0"); time.sleep(0.3)
+    sb = pg.locator("#sub").bounding_box(); pg.mouse.click(sb["x"] + sb["width"] / 2, sb["y"] + sb["height"] / 2); time.sleep(0.2)
+    check("v26: a click on the caption keeps its frame and handles visible", pg.is_visible("#subFx i[data-c=se]"))
+    se = pg.locator("#subFx i[data-c=se]").bounding_box(); s0 = pg.evaluate("__ss.style.size")
+    pg.mouse.move(se["x"] + 7, se["y"] + 7); pg.mouse.down(); pg.mouse.move(se["x"] + 60, se["y"] + 40, steps=6); pg.mouse.up(); time.sleep(0.3)
+    sb2 = pg.locator("#sub").bounding_box()
+    check("v26: a corner makes the caption larger and its middle stays", pg.evaluate("__ss.style.size") > s0 + 1 and abs((sb["y"] + sb["height"] / 2) - (sb2["y"] + sb2["height"] / 2)) < 3, (s0, pg.evaluate("__ss.style.size"), sb, sb2))
+    # a title with an exit animation
+    pg.click("#rail [data-tab=text]"); pg.click("#txAdd") if pg.locator("#txAdd").count() else None; time.sleep(0.3)
+    if pg.locator("#txOutT .tile").count():
+        pg.click("#txOutT [data-ta=fade]"); time.sleep(0.2)
+        check("v26: a title gets an exit animation from the moving tiles", pg.evaluate("__ss.scene.texts.length") >= 1 and pg.evaluate("__ss.scene.texts[0].out") == "fade", pg.evaluate("__ss.scene.texts"))
+    check("v26: no page errors", not [e for e in pg.errors if not e.startswith("console:")], pg.errors)
+    pg.context.close()
+    # the clip suggestions can be filtered
+    pg = new_page()
+    pg.evaluate("localStorage.setItem('ss3_cands:test.webm:12', JSON.stringify([{s:0.5,e:5.5,rank:1},{s:1,e:11,rank:2}]))")
+    pg.set_input_files("#fileIn", ROOT + "/tests/test.webm"); pg.wait_for_selector("#chooseView:not([hidden])")
+    check("v26: the choice has two clear cards (whole recording, make clips)", pg.locator("#chooseView .chcard").count() == 2)
+    pg.set_checked("#chAuto", True); pg.click("#chFind"); pg.wait_for_selector("#clipsView:not([hidden])")
+    pg.click("#cfLen [data-l=m]"); time.sleep(0.2)
+    check("v26: the length filter (30 to 60 s) hides both short suggestions and says so", pg.locator("#cands .cand").count() == 0 and pg.is_visible("#candEmpty"))
+    pg.click("#cfLen [data-l=all]"); time.sleep(0.2)
+    check("v26: All lengths shows both again", pg.locator("#cands .cand").count() == 2)
     pg.context.close()
     STATE["asr"] = "ok"
     br.close()

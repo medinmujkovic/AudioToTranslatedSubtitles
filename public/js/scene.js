@@ -14,6 +14,10 @@ export const FORMATS = { "9:16": [1080, 1920], "1:1": [1080, 1080], "4:5": [1080
 export const FORMAT_IDS = ["original", ...Object.keys(FORMATS)];
 export const MAX_TEXTS = 12, MAX_TEXT_LEN = 300, MIN_BOX = 0.05;
 export const TEXT_ANIMS = ["none", "fade", "pop", "bounce", "zoom", "slide", "down", "type"];
+// how a title leaves at its end time
+export const TEXT_OUTS = ["none", "fade", "pop", "zoom", "slide", "down"];
+// how the picture of the video comes in at the start of the clip and goes out at its end
+export const VID_ANIMS = ["none", "fade", "zoom", "slide", "pop", "blur"];
 export const BG_TYPES = ["color", "image", "video", "clip"];
 // Colour filters of the video (a CSS/canvas filter string at full strength) and the slow camera move through the clip.
 export const FILTERS = {
@@ -25,6 +29,12 @@ export const FILTERS = {
   bw: "grayscale(1) contrast(1.15)",
   film: "sepia(0.22) contrast(1.18) saturate(0.85) brightness(0.96)",
   fade: "contrast(0.82) brightness(1.1) saturate(0.75)",
+  vintage: "sepia(0.45) contrast(1.1) saturate(0.8) brightness(0.95)",
+  teal: "saturate(1.3) hue-rotate(-12deg) contrast(1.15)",
+  noir: "grayscale(1) contrast(1.6) brightness(0.9)",
+  dream: "saturate(1.2) brightness(1.12) contrast(0.9) blur(0.6px)",
+  punch: "contrast(1.35) saturate(1.35)",
+  sunset: "sepia(0.25) saturate(1.5) hue-rotate(-18deg) brightness(1.05)",
 };
 export const FILTER_IDS = Object.keys(FILTERS);
 export const KB_IDS = ["none", "in", "out"];
@@ -62,6 +72,47 @@ export function newText(over = {}) {
   });
 }
 
+// The picture at time t of a clip [0, dur]: opacity, scale, shift (fractions of the frame) and blur for the in and out animations.
+export function vidAnim(fx, t, dur) {
+  const out = { a: 1, sc: 1, dx: 0, dy: 0, blur: 0 };
+  if (!fx) return out;
+  const D = Math.max(0.2, Math.min(2, num(fx.vdur, 0.6)));
+  const one = (kind, p) => {              // p: 0 = fully out, 1 = fully in
+    const e = 1 - Math.pow(1 - Math.max(0, Math.min(1, p)), 3);
+    if (kind === "fade") out.a *= e;
+    else if (kind === "zoom") { out.a *= e; out.sc *= 1.25 - 0.25 * e; }
+    else if (kind === "slide") { out.a *= e; out.dy += 0.12 * (1 - e); }
+    else if (kind === "pop") { out.a *= Math.min(1, e * 1.6); out.sc *= 0.82 + 0.18 * e + 0.06 * Math.sin(Math.PI * e); }
+    else if (kind === "blur") { out.a *= e; out.blur = Math.max(out.blur, 14 * (1 - e)); }
+  };
+  if (fx.vin && fx.vin !== "none" && t < D) one(fx.vin, t / D);
+  if (fx.vout && fx.vout !== "none" && dur > 0 && t > dur - D) one(fx.vout, (dur - t) / D);
+  return out;
+}
+// The small random shake of the picture (a smooth wobble, the same for the same time)
+export function shakeAt(amt, t) {
+  if (!(amt > 0)) return [0, 0];
+  const k = 0.012 * amt;
+  return [k * (Math.sin(t * 23.1) * 0.6 + Math.sin(t * 41.7 + 1.3) * 0.4), k * (Math.sin(t * 19.3 + 0.7) * 0.6 + Math.sin(t * 37.9 + 2.1) * 0.4)];
+}
+// A title's exit: opacity, scale and shift near its end time
+export function textOut(l, t) {
+  const r = { a: 1, sc: 1, dy: 0 };
+  if (!l || !l.out || l.out === "none" || l.to == null) return r;
+  const D = 0.35, left = l.to - t; if (left >= D) return r;
+  const p = Math.max(0, Math.min(1, left / D)), e = 1 - Math.pow(1 - p, 3);
+  r.a = e;
+  if (l.out === "pop" || l.out === "zoom") r.sc = l.out === "pop" ? 0.7 + 0.3 * e : 1 + 0.4 * (1 - e);
+  else if (l.out === "slide") r.dy = 0.03 * (1 - e);
+  else if (l.out === "down") r.dy = -0.03 * (1 - e);
+  return r;
+}
+export function cleanCrop(c) {
+  c = c && typeof c === "object" ? c : {};
+  let l = clamp(num(c.l, 0), 0, 0.45), r = clamp(num(c.r, 0), 0, 0.45), t = clamp(num(c.t, 0), 0, 0.45), b = clamp(num(c.b, 0), 0, 0.45);
+  return { l, t, r, b };
+}
+const hasCrop = c => !!c && (c.l > 0 || c.t > 0 || c.r > 0 || c.b > 0);
 export function cleanText(r) {
   r = r && typeof r === "object" ? r : {};
   const from = r.from == null || r.from === "" ? null : Math.max(0, num(r.from, 0));
@@ -77,6 +128,7 @@ export function cleanText(r) {
     outline: clamp(num(r.outline, 0), 0, 10), outlineColor: cleanColor(r.outlineColor, "#000000"),
     box: !!r.box, boxColor: cleanColor(r.boxColor, "#000000"), boxOpacity: clamp(num(r.boxOpacity, 0.6), 0, 1),
     anim: TEXT_ANIMS.includes(r.anim) ? r.anim : "none",
+    out: TEXT_OUTS.includes(r.out) ? r.out : "none",
     from, to,
   };
 }
@@ -123,7 +175,7 @@ export function defaultScene(format = "original", srcW = 1920, srcH = 1080) {
     v: 1, format,
     bg: { type: "color", color: "#0b0e14", img: "", blur: 60, dim: 0.35, clip: "" },
     box: fitBox("contain", ar, srcW / srcH), zoom: 1, px: 0, py: 0, radius: 0,
-    texts: [], fx: { filter: "none", amt: 1, kb: "none" }, hideVideo: false,
+    texts: [], fx: cleanFx({}), hideVideo: false, crop: { l: 0, t: 0, r: 0, b: 0 },
   };
 }
 export function cleanScene(raw, srcW = 1920, srcH = 1080) {
@@ -146,11 +198,14 @@ export function cleanScene(raw, srcW = 1920, srcH = 1080) {
     texts: (Array.isArray(r.texts) ? r.texts : []).slice(0, MAX_TEXTS).map(cleanText),
     fx: cleanFx(r.fx),
     hideVideo: !!r.hideVideo,     // only the sound of the video is used: the picture is the background, the texts and the captions
+    crop: cleanCrop(r.crop),      // the edges of the recording cut away before it is fitted into the box (fractions of the picture)
   };
 }
 export function cleanFx(f) {
   f = f && typeof f === "object" ? f : {};
-  return { filter: FILTER_IDS.includes(f.filter) ? f.filter : "none", amt: clamp(num(f.amt, 1), 0, 1), kb: KB_IDS.includes(f.kb) ? f.kb : "none" };
+  return { filter: FILTER_IDS.includes(f.filter) ? f.filter : "none", amt: clamp(num(f.amt, 1), 0, 1), kb: KB_IDS.includes(f.kb) ? f.kb : "none",
+    vin: VID_ANIMS.includes(f.vin) ? f.vin : "none", vout: VID_ANIMS.includes(f.vout) ? f.vout : "none", vdur: clamp(num(f.vdur, 0.6), 0.2, 2),
+    vignette: clamp(num(f.vignette, 0), 0, 1), grain: clamp(num(f.grain, 0), 0, 1), shake: clamp(num(f.shake, 0), 0, 1) };
 }
 // Changing the format starts the box again from "contain", but keeps the background, the texts and the rounding.
 export function withFormat(scene, format, srcW, srcH) {
@@ -163,8 +218,9 @@ export function isIdentity(scene) {
   const b = scene.box;
   return scene.format === "original" && !(scene.texts && scene.texts.length) && !!b &&
     Math.abs(b.x - 0.5) < 1e-6 && Math.abs(b.y - 0.5) < 1e-6 && Math.abs(b.w - 1) < 1e-6 && Math.abs(b.h - 1) < 1e-6 &&
-    scene.zoom === 1 && !scene.px && !scene.py && !scene.radius && !scene.hideVideo &&
-    !(scene.fx && ((scene.fx.filter && scene.fx.filter !== "none") || (scene.fx.kb && scene.fx.kb !== "none")));
+    scene.zoom === 1 && !scene.px && !scene.py && !scene.radius && !scene.hideVideo && !hasCrop(scene.crop) &&
+    !(scene.fx && ((scene.fx.filter && scene.fx.filter !== "none") || (scene.fx.kb && scene.fx.kb !== "none") ||
+      (scene.fx.vin && scene.fx.vin !== "none") || (scene.fx.vout && scene.fx.vout !== "none") || scene.fx.vignette > 0 || scene.fx.grain > 0 || scene.fx.shake > 0));
 }
 
 // Where the box is on a canvas of W x H pixels (integers, so that edges are sharp).
@@ -175,11 +231,14 @@ export function boxRect(scene, W, H) {
 }
 // Which part of the source picture the box shows: it always covers the box (no empty edges), then zoom and move.
 export function cropRect(scene, W, H, srcW, srcH) {
-  const bw = Math.max(1, scene.box.w * W), bh = Math.max(1, scene.box.h * H), ar = bw / bh, sar = srcW / srcH;
+  // the crop cuts the edges of the recording first; the rest is then fitted into the box as before
+  const c = scene.crop || { l: 0, t: 0, r: 0, b: 0 }, ox = c.l * srcW, oy = c.t * srcH;
+  const cw = Math.max(1, srcW * (1 - c.l - c.r)), chh = Math.max(1, srcH * (1 - c.t - c.b));
+  const bw = Math.max(1, scene.box.w * W), bh = Math.max(1, scene.box.h * H), ar = bw / bh, sar = cw / chh;
   let sw, sh;
-  if (ar > sar) { sw = srcW; sh = srcW / ar; } else { sh = srcH; sw = srcH * ar; }
+  if (ar > sar) { sw = cw; sh = cw / ar; } else { sh = chh; sw = chh * ar; }
   sw /= scene.zoom; sh /= scene.zoom;
-  return { sx: (srcW - sw) * (0.5 + scene.px / 2), sy: (srcH - sh) * (0.5 + scene.py / 2), sw, sh };
+  return { sx: ox + (cw - sw) * (0.5 + scene.px / 2), sy: oy + (chh - sh) * (0.5 + scene.py / 2), sw, sh };
 }
 
 export const snapTo = (v, target = 0.5, tol = 0.012) => (Math.abs(v - target) <= tol ? target : v);

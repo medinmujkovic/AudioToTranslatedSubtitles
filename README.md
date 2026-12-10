@@ -64,7 +64,7 @@ public/            ono što stiže u preglednik
                    render.js (izvoz), translate.js,
                    i18n.js (tekstovi), whisper-worker.js (model na računaru)
   js/ui/           modal.js (prozor za pitanja), numfield.js (polja umjesto klizača), tour.js (obilazak)
-  js/features/     projects.js, cuts.js, usage.js, audioread.js (zvuk dio po dio)
+  js/features/     projects.js, cuts.js, usage.js, audioread.js (zvuk dio po dio), audiofx.js (obrada zvuka i muzika)
   js/vendor/       mp4-muxer (MIT) i mediabunny (MPL-2.0), licence u istoj mapi
   _headers         sigurnosna zaglavlja za stranicu (CSP i druga)
 worker/index.js    Worker: /api/health, /api/asr, /api/hf/*

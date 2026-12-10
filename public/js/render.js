@@ -3,7 +3,7 @@
 // The identity scene (original format, full box, no texts) keeps the older path, so old exports stay identical.
 // Caption layout rules follow the ASS file of the desktop version.
 
-import { isIdentity, boxRect, cropRect, textVisible, wrapLines, filterCss, kbScale } from "./scene.js";
+import { isIdentity, boxRect, cropRect, textVisible, wrapLines, filterCss, kbScale, vidAnim, shakeAt, textOut } from "./scene.js";
 
 export const PADX = 0.45, PADY = 0.2, RAD = 0.32;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -268,7 +268,8 @@ export function drawTextLayer(ctx, W, H, l, t) {
   const bw = Math.min(Math.max(...widths) + 2 * PADX * fs, W * 0.98), bh = textH + 2 * PADY * fs;
   const blockH = l.box ? bh : textH;
   const cx = clamp(l.x * W, 0, W), cy = clamp(l.y * H, blockH / 2, H - blockH / 2);
-  const an = animState(l.anim, t - (l.from || 0), 1e9, H);
+  const an = { ...animState(l.anim, t - (l.from || 0), 1e9, H) }, ex = textOut(l, t);
+  an.a *= ex.a; an.sc *= ex.sc; an.dy += ex.dy * H;
   if (l.box) {
     ctx.globalAlpha = clamp(an.a, 0, 1) * clamp(num(l.boxOpacity, 0.6), 0, 1);
     ctx.fillStyle = l.boxColor || "#000000";
@@ -295,8 +296,11 @@ function drawSceneFrame(ctx, W, H, video, t, state) {
   ctx.save(); ctx.filter = "none"; ctx.globalAlpha = 1;
   drawBackground(ctx, W, H, sc.bg, video, vw, vh, hasPic, state.imgs, state.bgVideo);
   const r = boxRect(sc, W, H), cr = cropRect(sc, W, H, src.w || vw, src.h || vh);
-  if (sc.hideVideo) {             // the video is hidden, only its sound is used
+  // the picture can be shown only for a part of the clip (its own range on the timeline); outside it the background shows
+  const picOff = state.vr && (t < state.vr[0] || t > state.vr[1]);
+  if (sc.hideVideo || picOff) {             // the video is hidden, only its sound is used
     ctx.restore();
+    drawOverlays(ctx, W, H, sc.fx, t);
     for (const l of sc.texts || []) drawTextLayer(ctx, W, H, l, t);
     return r;
   }
@@ -319,18 +323,48 @@ function drawSceneFrame(ctx, W, H, video, t, state) {
     drawCovers(bx, r.w, r.h, state.covers, t, a, state.imgs);
     pic = b;
   }
-  if (r.r > 0) { roundRect(ctx, r.x, r.y, r.w, r.h, r.r); ctx.clip(); }
-  ctx.drawImage(pic, r.x, r.y);
+  // the picture's own in and out animation (times count from the start of the clip or its picture range) and the shake
+  const fx = sc.fx || {}, t0 = state.vr ? state.vr[0] : num(state.kbFrom, 0), t1 = state.vr ? state.vr[1] : t0 + num(state.dur, 0);
+  const va = vidAnim(fx, t - t0, t1 - t0), [shx, shy] = shakeAt(fx.shake, t);
+  const cx = r.x + r.w / 2 + (va.dx + shx) * W, cy = r.y + r.h / 2 + (va.dy + shy) * H;
+  ctx.translate(cx, cy); ctx.scale(va.sc, va.sc); ctx.translate(-r.w / 2, -r.h / 2);
+  ctx.globalAlpha = va.a;
+  if (va.blur > 0.3 && "filter" in ctx) ctx.filter = `blur(${va.blur.toFixed(1)}px)`;
+  if (r.r > 0) { roundRect(ctx, 0, 0, r.w, r.h, r.r); ctx.clip(); }
+  ctx.drawImage(pic, 0, 0);
   ctx.restore();
+  drawOverlays(ctx, W, H, fx, t);
   for (const l of sc.texts || []) drawTextLayer(ctx, W, H, l, t);
   return r;
+}
+// Vignette (darker edges) and film grain over the whole frame, under the titles and the captions
+let grainTile = null;
+function drawOverlays(ctx, W, H, fx, t) {
+  if (!fx) return;
+  if (fx.vignette > 0) {
+    const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.32, W / 2, H / 2, Math.hypot(W, H) / 2);
+    g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, `rgba(0,0,0,${(0.75 * fx.vignette).toFixed(3)})`);
+    ctx.save(); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); ctx.restore();
+  }
+  if (fx.grain > 0) {
+    if (!grainTile) {
+      grainTile = mk("grain", 192, 192); const gx = grainTile.getContext("2d"), im = gx.createImageData(192, 192);
+      for (let i = 0; i < im.data.length; i += 4) { const v = Math.random() * 255; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; }
+      gx.putImageData(im, 0, 0);
+    }
+    ctx.save(); ctx.globalAlpha = 0.22 * fx.grain; ctx.globalCompositeOperation = "overlay";
+    const ox = Math.floor((t * 977) % 192), oy = Math.floor((t * 613) % 192);   // the grain moves every frame
+    ctx.translate(-ox, -oy);
+    ctx.fillStyle = ctx.createPattern(grainTile, "repeat"); ctx.fillRect(0, 0, W + 192, H + 192);
+    ctx.restore();
+  }
 }
 
 // state: {cues, style, covers, imgs, anchor, scene?, src?: {w, h}, showCaptions?}. t is the time inside the clip (0 at its start).
 // Without a scene (or with the identity scene) the picture is the video itself, exactly as before.
 export function drawFrame(ctx, W, H, video, t, state) {
   let anchor = state.anchor;
-  if (state.scene && !isIdentity(state.scene)) {
+  if (state.scene && (!isIdentity(state.scene) || state.vr)) {
     const r = drawSceneFrame(ctx, W, H, video, t, state);
     anchor = mapAnchor(anchor, r, W, H);
   } else {
