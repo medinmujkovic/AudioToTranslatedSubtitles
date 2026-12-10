@@ -155,4 +155,11 @@ assert.notEqual(tpl, s916, "a template is a copy");
   assert.equal(captionInAppZone(W, H, { ...base, yFree: true, bottom: 6 }), false, "no platform zone, no warning");
 }
 
+{
+  // the video can be hidden, only its sound is used: never the identity scene, kept through cleaning
+  const h = cleanScene({ format: "9:16", hideVideo: true }, 1920, 1080);
+  assert.equal(h.hideVideo, true);
+  assert.equal(cleanScene({}, 1920, 1080).hideVideo, false);
+  assert.equal(isIdentity(cleanScene({ hideVideo: true }, 1920, 1080)), false, "a hidden video goes through the canvas");
+}
 console.log("SCENE tests passed");

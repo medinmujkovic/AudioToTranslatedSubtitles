@@ -109,3 +109,17 @@ Ako `/api/health` nije dostupan (stariji raspored), stranica traži odvojene Wor
 * Animacija `type` (kucanje): `typeCount`, `typedLines` u `render.js`, a pregled otkriva slova po slovo.
 * Meniji na desni klik (`ctxMenu`) za titl, tekst, zaklonu i sliku; prečice S, Delete, Ctrl+D; magnet (`SET.snap`) lijepi rubove titla uz kursor, susjede i granice reza; zum vremenske linije (`setTlZoom`, Ctrl+točkić).
 * Nije provjereno u pravom pregledniku korisnika: tečnost pozadinskog videa na slabijem računaru i podrška za `ctx.filter` u Safariju (Chrome i Edge je imaju).
+
+* v23: `scene.hideVideo` sakriva sliku snimka (zvuk ostaje): `drawSceneFrame` crta samo pozadinu i tekstove, a ručke videa se ne prikazuju. Prekidač je u panelu Video i u meniju na desni klik.
+* v23: ručke okvira videa su unutar okvira (mogu se uhvatiti i kad video zauzima cijelu sliku); tekst ima četiri ugaone ručke za veličinu slova; titl se lijepi za sredinu slike vodoravno i okomito (dvije roze linije), a povlačenje kreće od stvarnog položaja titla.
+* v24: izvoz sakrivenog videa ne dekodira sliku snimka (crta kadrove po vremenu, oko 6 puta brže u testu); brzina puštanja kod izvoza ide do 3x dok se ne izgubi nijedan kadar snimka (preskočen kadar spušta brzinu); traži se hardverski koder (prefer-hardware), a softverski je rezerva.
+
+## v25: moduli, rezanje, više jezika, dugi snimci
+
+* Novi moduli: `ui/modal.js` (`ask`, vlastiti prozor za pitanja umjesto `confirm` i `prompt`), `ui/numfield.js` (`enhanceRanges`: svaki klizač postaje polje [−] vrijednost [+], vuče se mišem, točkićem ili strelicama, dvoklik za upis), `ui/tour.js` (kratki obilazak sa svjetlom na jednom dijelu ekrana), `features/projects.js` (lista sačuvanih projekata, projekt u fajl i iz fajla), `features/cuts.js` (izrezani dijelovi: `keptPieces`, `outTime`, `mapItems`), `features/usage.js` (dnevna potrošnja po motoru), `features/audioread.js` (čitanje zvuka dio po dio). `app.js` ih samo povezuje s ekranom.
+* Rezanje: `S.cuts` su dijelovi klipa koji se preskaču u pregledu (`X.skipTo`), u izvozu (`pieces` u `renderOffline` i `recordRange`, zvuk preko `soundPieces`) i u SRT-u (`X.mapItems`). Rezovi su u historiji i u sačuvanom projektu.
+* Više jezika: titlovi na videu su u `g.tr` (jezik `S.tgtLang`), ostali jezici u `g.x[jezik]`. `showLang` zamijeni mjesta, `translateAll(..., toLang)` prevodi kopiju u dodatni jezik. SRT izvoz pravi jedan fajl po jeziku.
+* Isticanje riječi po stvarnom vremenu: `segsFromWords` čuva vremena riječi u `g.w`, `buildCues` ih daje titlu (`cue.wt`) kad se prikazani tekst poklapa s izgovorenim, a animacije `karaoke`, `words` i `boxhl` ih koriste. Za prevedeni tekst vremena riječi ne postoje, pa se tada riječi raspoređuju po dužini.
+* Dugi snimci: `readSound` (mediabunny, MPL-2.0, `js/vendor/mediabunny.min.mjs`) čita fajl u komadima i dekodira samo traženi dio, pravo u traženu brzinu uzorkovanja (`makeResampler`). Za prepoznavanje se cijeli snimak drži kao 16 kHz mono (oko 115 MB po satu), a za izvoz samo dijelovi klipa kao 48 kHz stereo (oko 23 MB po minuti). Ako preglednik ne može dekodirati fajl na ovaj način, koristi se stari `decodeAudioData`, ali samo do 1,2 GB.
+* Grupni izvoz: označeni prijedlozi se otvaraju jedan za drugim (`S.quietOpen` preskače pitanja), dobiju titlove i izvoze se postavkama zadnjeg izvoza (`SET.lastEx`, `exportVideo`).
+* Granice koje aplikacija navodi (snimak do oko 3 sata, klip do 30 minuta) su procjene iz potrošnje memorije iznad, nisu izmjerene na slabijem računaru.

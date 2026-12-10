@@ -12,11 +12,21 @@ import * as K from "./clipper.js";
 import * as Cap from "./captions.js";
 import { peaks } from "./wave.js";
 import * as A from "./asr.js";
-import { drawFrame, cellRatio, rgba, coverVisible, captionZone, captionXRange, captionInAppZone, typeCount, typedLines, makeMeasure, PADX, PADY, RAD } from "./render.js";
+import { drawFrame, cellRatio, rgba, coverVisible, captionZone, captionXRange, captionInAppZone, typeCount, typedLines, WORD_ANIMS, makeMeasure, PADX, PADY, RAD } from "./render.js";
 import * as Sc from "./scene.js";
 import { googleTranslate, myMemoryTranslate, chain, withTimeout } from "./translate.js";
 import * as Sy from "./sync.js";
 import { paintIcons, icon } from "./icons.js";
+import { ask } from "./ui/modal.js";
+import { enhanceRanges } from "./ui/numfield.js";
+import { tour } from "./ui/tour.js";
+import { readSound } from "./features/audioread.js";
+import * as P from "./features/projects.js";
+import * as X from "./features/cuts.js";
+import * as U from "./features/usage.js";
+// the app's own question window: a question, a main button, Cancel (no browser dialogs)
+const confirmBox = (q, o = {}) => ask({ title: q, ok: o.ok || t("yesGo"), cancel: t("cancel"), danger: !!o.danger, ic: o.ic || (o.danger ? "trash" : "help") });
+const promptBox = (q, o = {}) => ask({ title: q, ok: o.ok || t("save"), cancel: t("cancel"), input: o.ph || "", value: o.value || "", ic: o.ic || "edit" });
 
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
@@ -135,12 +145,29 @@ $$("[data-close]").forEach(b => b.addEventListener("click", () => {
   if (b.dataset.close === "mdExport") setStep(viewStep());
 }));
 document.addEventListener("click", e => { const b = e.target.closest("button"); if (b) b.blur(); });
-function busyShow(text, hint = "") { S.busy = true; $("#busyText").textContent = text; $("#busyBar").style.width = "0%"; $("#busyPct").textContent = ""; $("#busyHint").textContent = hint; show("mdBusy"); }
+// The working window: what is being done, a ring with the share done, the time so far and an estimate of the time left.
+const BUSY = { t0: 0, f: 0, timer: 0 };
+function busyShow(text, hint = "") {
+  S.busy = true; $("#busyText").textContent = text; $("#busyBar").style.width = "0%"; $("#busyPct").textContent = ""; $("#busyHint").textContent = hint;
+  $("#busyRing").classList.add("spin"); setArc(0); BUSY.t0 = performance.now(); BUSY.f = 0; $("#busyEta").textContent = ""; $("#busyEl").textContent = "";
+  clearInterval(BUSY.timer); BUSY.timer = setInterval(busyTimes, 500);
+  show("mdBusy");
+}
+function setArc(f) { const c = 2 * Math.PI * 19; $("#busyArc").style.strokeDasharray = c; $("#busyArc").style.strokeDashoffset = c * (1 - clamp(f, 0, 1)); }
+function busyTimes() {
+  const el = (performance.now() - BUSY.t0) / 1000;
+  $("#busyEl").textContent = t("busyEl", fmtDur(el));
+  // the time left is shown once there is enough progress to say something honest about it
+  $("#busyEta").textContent = BUSY.f > 0.06 && el > 3 ? t("busyEta", fmtDur(el * (1 - BUSY.f) / BUSY.f)) : "";
+}
 function busyUpdate(text, frac) {
   if (text) $("#busyText").textContent = text;
-  if (frac !== undefined) { const p = Math.round(clamp(frac, 0, 1) * 100); $("#busyBar").style.width = p + "%"; $("#busyPct").textContent = p + "%"; }
+  if (frac !== undefined) {
+    const p = Math.round(clamp(frac, 0, 1) * 100); $("#busyBar").style.width = p + "%"; $("#busyPct").textContent = p + "%";
+    BUSY.f = clamp(frac, 0, 1); setArc(BUSY.f); $("#busyRing").classList.toggle("spin", BUSY.f < 0.01);
+  }
 }
-function busyHide() { S.busy = false; hide("mdBusy"); }
+function busyHide() { S.busy = false; clearInterval(BUSY.timer); hide("mdBusy"); }
 $("#btnCancel").onclick = () => {
   S.cancelled = true; S.expCancel = true;
   $("#busyText").textContent = t("cancelling");
@@ -231,6 +258,12 @@ async function getAudio(upd) {
 }
 async function decodeAudio(upd) {
   if (upd) upd(t("readingAudio"), 0.02);
+  // first the piece-by-piece reader (works for long recordings); the whole-file decoder only when it cannot
+  try {
+    const r = await readSound(S.file, { rate: 16000, mono: true, onFrac: f => upd && upd(t("readingAudio"), 0.02 + f * 0.1), cancelled: () => !!S.cancelled });
+    if (r) { S.audio16 = r.chans[0]; S.audioFor = S.url; return S.audio16; }
+  } catch (e) { if (e.message === "cancelled") throw e; }
+  if (S.file.size > BIG_FILE) throw new Error(t("tooBig"));
   const buf = await S.file.arrayBuffer();
   checkCancel();
   const ac = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
@@ -348,7 +381,7 @@ async function listen(audio, langPref, upd, p0, p1, size) {
   const order = A.engineOrder({ mode: SET.asr, groqKey: SET.groqKey, hasCloudflare: cfAvailable(), cool });
   for (const id of order) {
     if (id === "local") break;
-    try { return { ...(await listenRemote(id, audio, langPref, upd, p0, p1)), engine: id }; }
+    try { const r = { ...(await listenRemote(id, audio, langPref, upd, p0, p1)), engine: id }; noteUsage(id, audio.length / 16000); return r; }
     catch (e) {
       if (e.message === "cancelled") throw e;
       if (e.kind === "quota") setCool(id, id === "cloudflare" ? A.nextUtcMidnight() : Date.now() + Math.max(e.wait * 1000, 30 * 60e3));
@@ -356,8 +389,11 @@ async function listen(audio, langPref, upd, p0, p1, size) {
       toast(t("asrFallback", REMOTE[id].name + ": " + e.message), 14000);
     }
   }
-  return { ...(await listenLocal(audio, langPref, upd, p0, p1, size)), engine: "local" };
+  const r = { ...(await listenLocal(audio, langPref, upd, p0, p1, size)), engine: "local" }; noteUsage("local", audio.length / 16000); return r;
 }
+// minutes of sound each engine heard from this browser today (shown on the start screen and in Settings)
+const usage = () => { try { return JSON.parse(store.get("ss_usage", "null")); } catch (e) { return null; } };
+function noteUsage(id, secs) { store.set("ss_usage", JSON.stringify(U.addUsage(usage(), id, secs))); renderEng(); }
 async function listenLocal(audio, langPref, upd, p0, p1, size) {
   await AUTO.ready;
   upd(t("loadingModel"), p0);
@@ -404,12 +440,14 @@ function showView(v) {
   $("#btnExport").hidden = v !== "editor";
   $("#btnBack").hidden = !(v === "editor" && S.video && S.video.windowed);
   $("#btnUndo").hidden = $("#btnRedo").hidden = v !== "editor";
-  if (v === "home") $("#fileName").textContent = "";
+  if (v === "home") { $("#fileName").textContent = ""; renderProjects(); }
   if ((v === "clips" || v === "choose") && S.full) $("#fileName").textContent = S.full.name;
   if (v !== "clips") $("#pvid").pause();
   if (v !== "editor") vid.pause();
   if (v === "editor") requestAnimationFrame(fit);
   setStep(viewStep());
+  // the first time the editor opens, the short tour starts by itself (once; it is in Help later)
+  if (v === "editor" && !SET.toured && !window.__autoDialog && !S.quietOpen) setTimeout(() => { if (S.view === "editor" && !S.busy && !SET.toured) runTour(); }, 1200);
 }
 
 /* ---------- opening a video ---------- */
@@ -452,7 +490,7 @@ async function audioToWav(file) {
 async function openFile(file) {
   if (S.busy) return;
   if (!/^(video|audio)\//.test(file.type) && !/\.(mp4|mov|m4v|webm|mkv|avi|mp3|wav|m4a|ogg)$/i.test(file.name)) { toast(t("noVideoFile")); return; }
-  if (S.view === "editor" && !confirm(t("openAnother"))) return;
+  if (S.view === "editor" && !(await confirmBox(t("openAnother")))) return;
   saveNow();
   if (file.size > 1.5 * 1024 ** 3) toast(t("bigFile"), 9000);
   const url = URL.createObjectURL(file);
@@ -484,6 +522,7 @@ async function openFile(file) {
   if (!hasVideo) toast(t("audioOnly"), 9000);
   const info = { name: file.name, w: v.videoWidth || 1280, h: v.videoHeight || 720, full: dur, dur, t0: 0, off: 0, url: useUrl, windowed: false, long: dur > LONG_SECS, canPreview: true, lang: null, hasVideo };
   S.full = info; S.carry = null; S.preWords = null;
+  if (await openPendingProject(info)) return;
   showChooser(info);
 }
 
@@ -500,7 +539,7 @@ $("#chAuto").onchange = e => { SET.auto = e.target.checked; saveSet(); };
 $("#chTr").onchange = e => { SET.translate = e.target.checked; saveSet(); };
 async function openWhole() {
   const info = S.full; if (!info) return;
-  const restored = loadEditor({ ...info, t0: 0, off: 0, dur: info.full, windowed: false }, false);
+  const restored = await loadEditor({ ...info, t0: 0, off: 0, dur: info.full, windowed: false }, false);
   if (!restored && SET.auto) await runPipeline(pipeSteps());
 }
 $("#chWhole").onclick = openWhole;
@@ -542,14 +581,21 @@ function renderCands() {
     d.innerHTML = '<div class="ctop"><b>#' + (c.rank || "") + "</b><span>" + fmtH(c.s) + " - " + fmtH(c.e) + '</span><span class="mu small">' + Math.round(c.e - c.s) + ' s' + (c.snapped ? " " + t("smartSnapped") : "") + '</span><span class="sp"></span>' + (c.score != null ? '<span class="cscore">' + c.score + '/10</span>' : "") + '</div>' +
       (c.title ? '<div class="ctitle"></div>' : "") +
       (c.text ? '<div class="ctext"></div>' : "") +
-      '<div class="cbtns"><button class="mini" data-a="pv"></button><button class="mini" data-a="peek"></button><button class="mini primary" data-a="edit"></button></div>';
+      '<div class="cbtns"><label class="cpick"><input type="checkbox" data-a="pick"' + (S.batchSel && S.batchSel.has(i) ? " checked" : "") + '><span></span></label><button class="mini" data-a="pv"></button><button class="mini" data-a="peek"></button><button class="mini primary" data-a="edit"></button></div>';
     d.querySelector("[data-a=pv]").textContent = t("preview"); d.querySelector("[data-a=peek]").textContent = t("readStart"); d.querySelector("[data-a=edit]").textContent = t("editClip");
     if (c.text) d.querySelector(".ctext").textContent = c.text;
     if (c.title) d.querySelector(".ctitle").textContent = c.title;
+    d.querySelector(".cpick span").textContent = t("batchPick");
     box.appendChild(d);
   });
+  renderBatchBar();
 }
 $("#cSort").onchange = renderCands;
+$("#cands").addEventListener("change", e => {
+  const c = e.target.closest("[data-a=pick]"); if (!c) return;
+  S.batchSel = S.batchSel || new Set(); const i = +c.closest(".cand").dataset.i;
+  if (c.checked) S.batchSel.add(i); else S.batchSel.delete(i); renderBatchBar();
+});
 $("#cands").addEventListener("click", async e => {
   const b = e.target.closest("button[data-a]"); if (!b) return;
   const i = +b.closest(".cand").dataset.i, c = S.cands[i], a = b.dataset.a;
@@ -574,7 +620,7 @@ function previewRange(s, e) {
 }
 $("#pvid").addEventListener("timeupdate", () => { const pv = $("#pvid"); if (S.pvEnd && pv.currentTime >= S.pvEnd) { pv.pause(); S.pvEnd = 0; } });
 $("#btnFind").onclick = async () => {
-  if (S.cands.length && !confirm(t("findAgainQ"))) return;
+  if (S.cands.length && !(await confirmBox(t("findAgainQ")))) return;
   const [lo, hi] = $("#cLen").value.split("-").map(Number);
   try {
     const clips = await runJob(t("scanning"), async upd => {
@@ -590,7 +636,7 @@ $("#btnFind").onclick = async () => {
 // Smart clipping: the audio finder picks the candidates, speech is recognized in those stretches only, the borders move to sentence
 // borders, and with a Gemini key the clips are rated and named. The recognized words are kept, so opening a clip does not recognize it again.
 $("#btnSmart").onclick = async () => {
-  if (S.cands.length && !confirm(t("findAgainQ"))) return;
+  if (S.cands.length && !(await confirmBox(t("findAgainQ")))) return;
   const [lo, hi] = $("#cLen").value.split("-").map(Number);
   try {
     const res = await runJob(t("scanning"), async upd => {
@@ -651,14 +697,14 @@ $("#mOpen").onclick = () => {
   if (e <= s + 1) { toast(t("endAfterStart")); return; }
   openClip(s, e);
 };
-function openClip(s, e) {
+async function openClip(s, e) {
   const full = S.full;
   s = clamp(s, 0, Math.max(full.full - 1, 0)); e = clamp(e, s + 1, full.full);
-  if (e - s > 300 && !confirm(t("longRangeQ", fmtH(e - s)))) return;
+  if (e - s > 300 && !S.quietOpen && !(await confirmBox(t("longRangeQ", fmtH(e - s))))) return;
   $("#pvid").pause();
   // the clip opens inside the whole recording: its part is marked, and its edges can be dragged anywhere in the recording
   const off = 0, end = full.full;
-  const restored = loadEditor({ ...full, t0: off, off, dur: end - off, windowed: true, clipS: s, clipE: e }, false);
+  const restored = await loadEditor({ ...full, t0: off, off, dur: end - off, windowed: true, clipS: s, clipE: e }, false);
   requestAnimationFrame(() => requestAnimationFrame(zoomToTrim));
   // a clip from smart clipping already has its words: the captions appear at once (translation as set), nothing is recognized again
   if (!restored && S.preWords && SET.auto) return runPipeline(pipeSteps());
@@ -687,14 +733,14 @@ function shiftSaved(d, dt) {
   if (d.trim) d.trim = { a: sh(d.trim.a), b: sh(d.trim.b) };
   if (d.rec) d.rec = { a: sh(d.rec.a), b: sh(d.rec.b) };
 }
-function loadEditor(info, fromRefresh) {
+async function loadEditor(info, fromRefresh) {
   const same = S.carry && S.carry.name === info.name;
   S.video = info; S.segs = []; S.sel = null; S.cues = []; S.srcLang = ""; S.tgtLang = SET.tgt;
   if (!same) { S.imgs = {}; S.imgData = {}; }
   S.covers = same ? S.carry.covers.map(c => ({ ...c, id: uid() })) : [];
   S.style = defaultStyle();
   S.trim = info.clipS != null ? cleanTrim({ a: info.clipS - info.off, b: info.clipE - info.off }, info.dur) : { a: 0, b: info.dur }; S.selText = null; S.exCaps = "with";
-  S.rec = null;
+  S.rec = null; S.cuts = []; S.cutSel = null;
   S.scene = rememberedScene(info);
   S.safe = cleanSafe(SET.safe);
   vid.src = info.url; vid.load();
@@ -705,7 +751,8 @@ function loadEditor(info, fromRefresh) {
     const raw = store.get(projKey(), "");
     if (raw) {
       const d = JSON.parse(raw);
-      if (d.segs && d.segs.length && (fromRefresh || confirm(t("restoreQ")))) {
+      const auto = S.autoRestore; S.autoRestore = false;
+      if (d.segs && d.segs.length && (fromRefresh || auto || await confirmBox(t("restoreQ"), { ok: t("restoreYes"), ic: "reset" }))) {
         // a clip saved before it had room around it: its times start at the clip's own start
         const was = d.off != null ? num(d.off) : (info.clipS != null ? info.clipS : info.off), dt = was - info.off;
         if (Math.abs(dt) > 1e-6) shiftSaved(d, dt);
@@ -715,6 +762,7 @@ function loadEditor(info, fromRefresh) {
         if (d.scene) S.scene = Sc.cleanScene(d.scene, info.w, info.h);
         if (d.trim) S.trim = cleanTrim(d.trim, info.dur);
         if (d.safe) S.safe = cleanSafe(d.safe);
+        S.cuts = X.cleanCuts(d.cuts, info.dur);
         S.rec = d.rec && Number.isFinite(+d.rec.a) && Number.isFinite(+d.rec.b) ? { a: +d.rec.a, b: +d.rec.b } : { a: S.trim.a, b: S.trim.b };
         restored = true;
       }
@@ -727,12 +775,12 @@ function loadEditor(info, fromRefresh) {
   return restored;
 }
 
-const stateStr = () => JSON.stringify({ segs: S.segs, style: S.style, covers: S.covers, scene: S.scene, trim: S.trim, safe: S.safe });
+const stateStr = () => JSON.stringify({ segs: S.segs, style: S.style, covers: S.covers, scene: S.scene, trim: S.trim, safe: S.safe, cuts: S.cuts || [] });
 // What differs between two history entries, in words (for the Undo/Redo labels).
 function histWhat(i, j) {
   try {
     const a = JSON.parse(HIST.stack[i]), b = JSON.parse(HIST.stack[j]), k = [];
-    for (const [key, name] of [["segs", "hsCaps"], ["style", "hsStyle"], ["covers", "hsCovers"], ["scene", "hsFrame"], ["safe", "hsFrame"], ["trim", "hsTrim"]]) {
+    for (const [key, name] of [["segs", "hsCaps"], ["style", "hsStyle"], ["covers", "hsCovers"], ["scene", "hsFrame"], ["safe", "hsFrame"], ["trim", "hsTrim"], ["cuts", "hsCuts"]]) {
       const w = t(name);
       if (JSON.stringify(a[key]) !== JSON.stringify(b[key]) && !k.includes(w)) k.push(w);
     }
@@ -761,7 +809,7 @@ function restoreHist(i) {
   S.segs = d.segs; S.style = Object.assign({}, BASE, d.style); S.covers = d.covers || [];
   if (d.scene) S.scene = Sc.cleanScene(d.scene, S.video.w, S.video.h);
   if (d.trim) S.trim = cleanTrim(d.trim, S.video.dur);
-  S.safe = cleanSafe(d.safe);
+  S.safe = cleanSafe(d.safe); S.cuts = X.cleanCuts(d.cuts, S.video.dur); renderTrim();
   if (!S.covers.find(c => c.id === S.sel)) S.sel = null;
   syncLook(); renderRows(); renderCoverPanel(); renderFramePanel(); lastCv = ""; sceneChanged();
   HIST.stack[i] = stateStr();                     // the entry is kept in the form the state has now, so the delayed save finds no difference and the Redo steps stay
@@ -783,13 +831,85 @@ window.__hist = HIST; // for tests
 function saveNow() {
   clearTimeout(saveTimer);
   if (!S.video) return;
-  store.set(projKey(), JSON.stringify({ segs: S.segs, style: S.style, covers: S.covers, srcLang: S.srcLang, tgt: S.tgtLang, imgs: S.imgData, scene: S.scene, trim: S.trim, safe: S.safe, off: S.video.off, rec: S.rec }));
+  const v = S.video, meta = { at: Date.now(), clipS: v.clipS != null ? v.clipS : (v.windowed ? v.t0 : null), clipE: v.clipE != null ? v.clipE : (v.windowed ? v.t0 + v.dur : null), thumb: projThumb() };
+  store.set(projKey(), JSON.stringify({ segs: S.segs, style: S.style, covers: S.covers, srcLang: S.srcLang, tgt: S.tgtLang, imgs: S.imgData, scene: S.scene, trim: S.trim, safe: S.safe, off: S.video.off, rec: S.rec, trs: S.trs || null, cuts: S.cuts || [], meta }));
   store.set("ss_style", JSON.stringify(S.style));
   rememberScene();
   S.carry = { name: S.video.name, covers: S.covers.filter(c => c.whole).map(c => ({ ...c })) };
   $("#savedAt").textContent = t("savedAt", new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
 }
 window.addEventListener("beforeunload", saveNow);
+// A small picture of the project for the list on the start screen (taken at most every 30 s, from the frame as it is drawn).
+let thumbAt = 0, thumbUrl = "";
+function projThumb() {
+  if (Date.now() - thumbAt < 30000 && thumbUrl) return thumbUrl;
+  try {
+    if (!S.video || vid.readyState < 2) return thumbUrl;
+    const ar = sceneActive() ? sceneAr() : S.video.w / S.video.h, h = 120, w = Math.max(40, Math.round(h * ar));
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    drawFrame(c.getContext("2d"), w, h, vid, ct(), { ...exportState(), showCaptions: false });
+    thumbUrl = c.toDataURL("image/jpeg", 0.6); thumbAt = Date.now();
+  } catch (e) {}
+  return thumbUrl;
+}
+
+/* ---------- saved projects on the start screen (the rules are in features/projects.js) ---------- */
+const storeKeys = () => { try { return Object.keys(localStorage); } catch (e) { return []; } };
+let pendingProject = null;
+function renderProjects() {
+  const list = P.listProjects(storeKeys(), k => store.get(k, "")), grid = $("#projGrid"); grid.innerHTML = "";
+  $("#projEmpty").hidden = list.length > 0;
+  for (const pr of list.slice(0, 24)) {
+    const card = document.createElement("article"); card.className = "projcard"; card.dataset.key = pr.key;
+    const th = document.createElement("div"); th.className = "pthumb";
+    if (pr.thumb) { const im = document.createElement("img"); im.src = pr.thumb; im.alt = ""; th.appendChild(im); } else th.innerHTML = icon("film", 26);
+    const fm = document.createElement("span"); fm.className = "pfmt"; fm.textContent = pr.format === "original" ? t("fmOriginal") : pr.format; th.appendChild(fm);
+    const body = document.createElement("div"); body.className = "pbody";
+    const h = document.createElement("h3"); h.textContent = pr.name; h.title = pr.name;
+    const sub = document.createElement("div"); sub.className = "mu small";
+    sub.textContent = (pr.clipS != null ? t("projClip", fmtH(pr.clipS), fmtH(pr.clipE)) : t("projWhole", fmtH(pr.full))) + " · " + t("projCaps", pr.n) + (pr.at ? " · " + P.ago(pr.at, Date.now(), getUi()) : "");
+    const q = document.createElement("p"); q.className = "pfirst"; q.textContent = pr.first;
+    body.append(h, sub, q);
+    const acts = document.createElement("div"); acts.className = "pacts";
+    const mk = (cls, ic, label, act) => { const b = document.createElement("button"); b.className = cls; b.dataset.act = act; b.innerHTML = icon(ic, 16); const sp = document.createElement("span"); sp.textContent = t(label); b.appendChild(sp); return b; };
+    acts.append(mk("btn sm primary", "open", "projOpen", "open"), mk("ib sm", "export", "projSave", "save"), mk("ib sm bad", "trash", "cmDel", "del"));
+    acts.querySelectorAll(".ib").forEach(b => { b.title = b.textContent; b.setAttribute("aria-label", b.textContent); b.querySelector("span").remove(); });
+    card.append(th, body, acts); grid.appendChild(card);
+  }
+}
+$("#projGrid").onclick = async e => {
+  const b = e.target.closest("button[data-act]"); if (!b) return;
+  const key = b.closest(".projcard").dataset.key, k = P.parseKey(key); if (!k) return;
+  if (b.dataset.act === "del") {
+    if (!(await confirmBox(t("projDelQ", k.name), { danger: true, ok: t("cmDel") }))) return;
+    store.del(key); renderProjects();
+  } else if (b.dataset.act === "save") {
+    const a = document.createElement("a"), url = URL.createObjectURL(new Blob([P.toFile(key, store.get(key, "{}"))], { type: "application/json" }));
+    a.href = url; a.download = k.name.replace(/\.[^.]+$/, "") + (k.clipS ? "_" + Math.round(k.clipS) + "s" : "") + ".subtitle-studio.json"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+    toast(t("projSaved"), 3000);
+  } else {
+    // the video itself is not kept in the browser: the person picks it again, then the project opens as it was left
+    if (!(await confirmBox(t("projPickQ", k.name), { ok: t("projPick"), ic: "open" }))) return;
+    pendingProject = { key, ...k }; $("#fileIn").click();
+  }
+};
+$("#projImport").onclick = () => $("#projFileIn").click();
+$("#projFileIn").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try { const pr = P.fromFile(await f.text()); store.set(pr.key, pr.raw); renderProjects(); toast(t("projImported", pr.name), 5000); }
+  catch (err) { toast(t("projBadFile"), 6000); }
+};
+// after the file of a project is opened: straight into its clip, with its work restored
+async function openPendingProject(info) {
+  const pr = pendingProject; pendingProject = null; if (!pr) return false;
+  if (info.name !== pr.name && !(await confirmBox(t("projOtherFile", info.name, pr.name)))) return false;
+  let d = {}; try { d = JSON.parse(store.get(pr.key, "{}")); } catch (e) {}
+  S.autoRestore = true;
+  if (info.name !== pr.name || Math.round(info.full) !== Math.round(pr.full)) { store.set(P.makeKey(info.name, info.full, pr.clipS), store.get(pr.key, "{}")); }
+  const m = d.meta || {};
+  if (m.clipS != null && m.clipE != null) await openClip(m.clipS, m.clipE); else await openWhole();
+  return true;
+}
 
 /* ---------- cues (what is shown, and what the export draws) ---------- */
 const anchorCover = () => S.covers.find(c => c.hold);
@@ -935,6 +1055,7 @@ function renderSceneUi() {
   sceneUi.querySelectorAll(".bx").forEach(x => x.remove());
   const W = stage.clientWidth, H = stage.clientHeight, b = S.scene.box;
   const px = (el, x, y, w, h) => { el.style.left = x + "px"; el.style.top = y + "px"; el.style.width = w + "px"; el.style.height = h + "px"; };
+  if (S.scene.hideVideo) { S.scene.texts.forEach(l => { if (!String(l.text).trim()) return; const r = textBounds(l, W, H), d = document.createElement("div"); d.className = "bx text" + (l.id === S.selText ? " sel" : ""); d.dataset.id = l.id; px(d, r.x, r.y, r.w, r.h); sceneUi.appendChild(d); }); return; }
   const v = document.createElement("div"); v.className = "bx video" + (S.selText ? "" : " sel");
   v.title = t("boxHint");
   px(v, (b.x - b.w / 2) * W, (b.y - b.h / 2) * H, b.w * W, b.h * H);
@@ -944,6 +1065,7 @@ function renderSceneUi() {
     if (!String(l.text).trim()) return;
     const r = textBounds(l, W, H), d = document.createElement("div");
     d.className = "bx text" + (l.id === S.selText ? " sel" : ""); d.dataset.id = l.id;
+    ["nw", "ne", "se", "sw"].forEach(h => { const i = document.createElement("i"); i.className = "hnd"; i.dataset.h = h; d.appendChild(i); });
     px(d, r.x, r.y, r.w, r.h); sceneUi.appendChild(d);
   });
 }
@@ -956,12 +1078,17 @@ sceneUi.addEventListener("pointerdown", e => {
   if (isText && S.tab !== "text") switchTab("text");
   const id = S.selText, o = isText ? { ...S.scene.texts.find(l => l.id === id) } : { ...S.scene.box };
   let moved = false;
+  const er = el.getBoundingClientRect(), tcx = er.left + er.width / 2, tcy = er.top + er.height / 2, td0 = Math.max(8, Math.hypot(x0 - tcx, y0 - tcy));
   const guide = (gx, gy) => { $("#snapV").hidden = !gx; $("#snapH").hidden = !gy; };
   const move = ev => {
     if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return;
     moved = true;
     const dx = (ev.clientX - x0) / W, dy = (ev.clientY - y0) / H;
-    if (isText) {
+    if (isText && hnd) {
+      // a corner of a text: the letters get larger or smaller, measured from the middle of the text
+      const k = Math.hypot(ev.clientX - tcx, ev.clientY - tcy) / td0;
+      editText(id, l => { l.size = clamp(Math.round(o.size * k * 10) / 10, 1, 20); }, false);
+    } else if (isText) {
       const nx = Sc.snapTo(clamp(o.x + dx, 0, 1)), ny = Sc.snapTo(clamp(o.y + dy, 0, 1));
       editText(id, l => { l.x = nx; l.y = ny; }, false); guide(nx === 0.5, ny === 0.5);
     } else {
@@ -1006,6 +1133,7 @@ const selTextObj = () => (S.scene && S.scene.texts.find(l => l.id === S.selText)
 /* the frame panel: shows the scene, every control changes the scene through setScene */
 const FM_HINT = { original: "fmHintOriginal", "9:16": "fmHint916", "1:1": "fmHint11", "4:5": "fmHint45", "16:9": "fmHint169" };
 function renderFramePanel() {
+  $("#hideVid").checked = !!(S.scene && S.scene.hideVideo);
   if (!S.scene || !S.video) return;
   const sc = S.scene, bg = sc.bg, set = (id, v) => { const el = $("#" + id); if (document.activeElement !== el) el.value = v; };
   $$("#fmtSeg button").forEach(b => b.classList.toggle("on", b.dataset.f === sc.format));
@@ -1105,7 +1233,7 @@ function renderSceneTpl() {
     const b = document.createElement("button"); b.className = "chip"; b.textContent = name;
     b.onclick = () => applySceneTpl(tp);
     const x = document.createElement("button"); x.className = "chip x"; x.textContent = "x"; x.title = t("tplDel");
-    x.onclick = () => { if (!confirm(t("tplDelQ", name))) return; const all = getSceneTpls(); delete all[name]; store.set("ss_scenes", JSON.stringify(all)); renderSceneTpl(); };
+    x.onclick = async () => { if (!(await confirmBox(t("tplDelQ", name), { danger: true, ok: t("cmDel") }))) return; const all = getSceneTpls(); delete all[name]; store.set("ss_scenes", JSON.stringify(all)); renderSceneTpl(); };
     box.append(b, x);
   });
 }
@@ -1117,8 +1245,8 @@ function applySceneTpl(tp) {
   if (sc.bg.type === "image") { if (sc.bg.img && tp.img) loadImg(sc.bg.img, tp.img); else sc.bg.type = "color"; }
   S.selText = null; setScene(sc); snap();
 }
-$("#scSave").onclick = () => {
-  const name = (prompt(t("scName")) || "").trim().slice(0, 40); if (!name || name === "__proto__") return;
+$("#scSave").onclick = async () => {
+  const name = ((await promptBox(t("scName"), { ph: t("tplNamePh") })) || "").trim().slice(0, 40); if (!name || name === "__proto__") return;
   const all = getSceneTpls();
   if (!all[name] && Object.keys(all).length >= SCENE_TPL_MAX) { toast(t("scFull")); return; }
   const o = { scene: Sc.toTemplate(S.scene), src: { w: S.video.w, h: S.video.h } };
@@ -1169,7 +1297,9 @@ function renderTrim() {
   L.style.width = a + "%"; R.style.width = (100 - b) + "%";
   F.style.left = a + "%"; F.style.width = (b - a) + "%";
   $("#hIn").style.left = a + "%"; $("#hOut").style.left = b + "%";
-  $("#trimInfo").textContent = on ? t("trimInfo", fmt(S.trim.a), fmt(S.trim.b), fmtDur(S.trim.b - S.trim.a)) : t("trimAll", fmtDur(D));
+  const cutN = (S.cuts || []).filter(c => c.b > S.trim.a && c.a < S.trim.b).length, kept = X.keptLength(S.trim.a, S.trim.b, S.cuts || []);
+  $("#trimInfo").textContent = (on ? t("trimInfo", fmt(S.trim.a), fmt(S.trim.b), fmtDur(kept)) : t("trimAll", fmtDur(kept))) + (cutN ? " " + t("cutsInfo", cutN) : "");
+  renderCuts();
   $("#btnTrimReset").disabled = !on;
 }
 function setTrim(which) {
@@ -1249,6 +1379,8 @@ document.addEventListener("keydown", e => {
   }
   if (typing || !S.video || S.view !== "editor" || S.busy) return;
   if (e.code === "Space" && tag !== "select" && tag !== "button") { e.preventDefault(); togglePlay(); }
+  else if ((e.key === "Delete" || e.key === "Backspace") && S.cutSel) { e.preventDefault(); cutSelection(); }
+  else if (e.key === "Escape" && S.cutSel) { S.cutSel = null; renderCuts(); }
   else if (e.key === "Delete" && S.tab === "hide" && S.sel) deleteCover(S.sel);
   else if (e.key === "Delete" && PIC_TABS.includes(S.tab) && S.selText) deleteText(S.selText);
   else if (e.key === "Delete" && (S.tab === "lines" || S.tab === "look") && S.openSeg) capDelete(S.openSeg);
@@ -1376,6 +1508,10 @@ $("#tl").addEventListener("pointerdown", e => {
   if (e.target.id === "hIn" || e.target.id === "hOut") { dragTrim(e.target.id === "hIn" ? "in" : "out"); return; }
   const blk = e.target.closest && e.target.closest(".tlb.cap");
   if (blk && !S.busy && dragCaption(e, blk)) return;
+  if (e.target.closest && e.target.closest("#cutSel")) return;
+  // the Video row (the waveform): a drag marks a part to cut out
+  const wr = $("#wave").getBoundingClientRect();
+  if (!S.busy && e.clientY >= wr.top && e.clientY <= wr.bottom && !e.target.closest(".tlb")) { dragCutSel(e); return; }
   const go = ev => { const r = tl.getBoundingClientRect(); seek(clamp((ev.clientX - r.left) / r.width, 0, 1) * S.video.dur); };
   const span = e.target.closest && e.target.closest(".tlb.cov, .tlb.txt");
   if (span && !S.busy) {
@@ -1386,6 +1522,50 @@ $("#tl").addEventListener("pointerdown", e => {
   go(e);
   trackPointer(go);
 });
+
+/* ---------- cutting parts out of the video (the rules are in features/cuts.js) ----------
+   Drag across the Video row to mark a part, then cut it with the button that appears (or Delete). A cut part is striped red on the
+   timeline, it is skipped while playing and it is left out of the export and the SRT. Its × puts it back. */
+function renderCuts() {
+  const box = $("#cutsLayer"); if (!box || !S.video) return; box.innerHTML = "";
+  const D = S.video.dur;
+  (S.cuts || []).forEach((c, i) => {
+    const d = document.createElement("div"); d.className = "cutsh"; d.style.left = c.a / D * 100 + "%"; d.style.width = (c.b - c.a) / D * 100 + "%";
+    const b = document.createElement("button"); b.className = "cutx"; b.dataset.i = i; b.title = t("cutRestore"); b.setAttribute("aria-label", t("cutRestore")); b.innerHTML = icon("reset", 12);
+    d.appendChild(b); box.appendChild(d);
+  });
+  const sel = S.cutSel, sd = $("#cutSel");
+  sd.hidden = !sel;
+  if (sel) { sd.style.left = sel.a / D * 100 + "%"; sd.style.width = (sel.b - sel.a) / D * 100 + "%"; $("#cutSelLen").textContent = fmtDur(sel.b - sel.a); }
+}
+function cutSelection() {
+  if (!S.cutSel || !S.video) return;
+  S.cuts = X.cleanCuts([...(S.cuts || []), S.cutSel], S.video.dur); S.cutSel = null;
+  renderTrim(); changed(); snap(); toast(t("cutDone"), 3000);
+}
+$("#cutGo").onclick = e => { e.stopPropagation(); cutSelection(); };
+$("#cutCancel").onclick = e => { e.stopPropagation(); S.cutSel = null; renderCuts(); };
+$("#cutsLayer").addEventListener("pointerdown", e => {
+  const b = e.target.closest(".cutx"); if (!b) return;
+  e.stopPropagation(); e.preventDefault();
+  S.cuts = S.cuts.filter((_, i) => i !== +b.dataset.i); renderTrim(); changed(); snap();
+});
+// a drag along the Video row marks a part; a plain click there still moves the playhead
+function dragCutSel(e) {
+  const tl = $("#tl"), r0 = tl.getBoundingClientRect(), D = S.video.dur, x0 = e.clientX;
+  const at = ev => clamp((ev.clientX - tl.getBoundingClientRect().left) / tl.getBoundingClientRect().width, 0, 1) * D;
+  const t0 = at(e); let moved = false;
+  trackPointer(ev => {
+    if (!moved && Math.abs(ev.clientX - x0) < 5) return;
+    moved = true; const t1 = at(ev);
+    S.cutSel = { a: Math.min(t0, t1), b: Math.max(t0, t1) }; seek(t1); renderCuts();
+  }, ev => {
+    if (!moved) { seek(t0); return; }
+    if (S.cutSel && S.cutSel.b - S.cutSel.a < X.MIN_CUT) S.cutSel = null;
+    renderCuts();
+  });
+  return true;
+}
 
 /* ---------- waveform on the timeline (drawn once the sound is decoded; never blocks anything) ---------- */
 const WAVE_MAX_BYTES = 300e6;
@@ -1458,7 +1638,7 @@ function showCue(cue, animate) {
   wrap.style.top = (z.cy - num(c.raise) / 100 * H) + "px";
   wrap.style.transform = "translate(-50%,-50%)";
   sub.innerHTML = "";
-  if (st.anim === "karaoke") {
+  if (WORD_ANIMS.includes(st.anim)) {
     const flat = c.lines.join(" ").split(/\s+/).filter(Boolean);
     const wts = flat.map(w => w.length + 1), tot = wts.reduce((x, y) => x + y, 0) || 1;
     let acc = 0, n = 0;
@@ -1467,7 +1647,7 @@ function showCue(cue, animate) {
       ws.forEach((w, j) => {
         const sp = document.createElement("span"); sp.textContent = w; sp.style.color = st.textColor;
         d.appendChild(sp); if (j < ws.length - 1) d.appendChild(document.createTextNode(" "));
-        kara.push({ el: sp, start: acc / tot, on: false }); acc += wts[n++];
+        kara.push({ el: sp, start: acc / tot, at: c.wt && c.wt.length === flat.length ? c.wt[n] : null, on: null }); acc += wts[n++];
       });
       sub.appendChild(d);
     });
@@ -1492,11 +1672,17 @@ function showCue(cue, animate) {
 const SIZE_MIN = 2, SIZE_MAX = 7;
 function capDefaultCx(W, H) { return captionZone(W, H, { ...capStyle(), x: undefined }, null).cx; }
 function capMoveTo(W, H, cx, bottom) {
-  const st = S.style, [lo, hi] = captionXRange(capStyle()), def = capDefaultCx(W, H);
-  const x = clamp(cx / W, lo, hi), onDef = Math.abs(x * W - def) <= W * 0.012;
-  if (onDef) delete st.x; else st.x = Math.round(x * 1000) / 1000;
-  st.bottom = Math.round(clamp(bottom, 2, 70)); st.yFree = true;
-  $("#subGuide").hidden = !onDef; $("#subGuide").style.left = def + "px";
+  // the captions stick to the middle of the picture, both ways, and a pink line shows it (as in other video editors)
+  const st = S.style, [lo, hi] = captionXRange(capStyle()), def = capDefaultCx(W, H), tol = 8;
+  let x = clamp(cx / W, lo, hi);
+  const midX = Math.abs(x * W - W / 2) <= tol;
+  if (midX) { if (Math.abs(def - W / 2) < 1) delete st.x; else st.x = 0.5; x = 0.5; }
+  else st.x = Math.round(x * 1000) / 1000;
+  const zh = captionZone(W, H, capStyle(), null).h, midB = (H / 2 - zh / 2) / H * 100;
+  const midY = Math.abs((bottom - midB) / 100 * H) <= tol;
+  st.bottom = midY ? Math.round(midB * 10) / 10 : Math.round(clamp(bottom, 2, 70)); st.yFree = true;
+  $("#subGuide").hidden = !midX; $("#subGuide").style.left = (W / 2) + "px";
+  $("#subGuideH").hidden = !midY; $("#subGuideH").style.top = (H / 2) + "px";
   syncLook(); lastKey = "\u0000"; noAnim = true;
 }
 function capReset() {
@@ -1510,7 +1696,8 @@ $("#subWrap").addEventListener("pointerdown", e => {
   if (anchorCover()) { toast(t("capsInCover")); return; }
   const wrap = $("#subWrap"), sub = $("#sub"), st = S.style, W = stage.clientWidth, H = stage.clientHeight;
   const x0 = e.clientX, y0 = e.clientY; let moved = false;
-  const z0 = captionZone(W, H, capStyle(), null), b0 = st.bottom, size0 = num(st.size, 3.4);
+  // the drag starts from where the caption really is (above the app zone it may sit higher than its stored distance)
+  const z0 = captionZone(W, H, capStyle(), null), b0 = (H - (z0.cy + z0.h / 2)) / H * 100, size0 = num(st.size, 3.4);
   const r = sub.getBoundingClientRect();
   const ccx = r.left + r.width / 2, ccy = r.top + r.height / 2, d0 = Math.max(8, Math.hypot(x0 - ccx, y0 - ccy));
   wrap.classList.add("drag");
@@ -1521,7 +1708,7 @@ $("#subWrap").addEventListener("pointerdown", e => {
     else capMoveTo(W, H, z0.cx + (ev.clientX - x0), b0 - (ev.clientY - y0) / H * 100);
   };
   trackPointer(move, () => {
-    wrap.classList.remove("drag"); $("#subGuide").hidden = true;
+    wrap.classList.remove("drag"); $("#subGuide").hidden = true; $("#subGuideH").hidden = true;
     if (moved) { changed(); snap(); }
   });
 });
@@ -1650,7 +1837,7 @@ $("#cpFromNow").onclick = () => { coverEdit(c => { c.from = +ct().toFixed(2); })
 $("#cpToNow").onclick = () => { coverEdit(c => { c.to = +ct().toFixed(2); }); renderCoverPanel(); };
 $("#cpPick").onclick = () => { const c = selCover(); if (c) pickImage(c); };
 $("#cpDel").onclick = () => { if (S.sel) deleteCover(S.sel); };
-$("#cvClear").onclick = () => { if (S.covers.length && confirm(t("removeAllQ"))) { S.covers = []; S.sel = null; renderCoverPanel(); renderCovers(); changed(); } };
+$("#cvClear").onclick = async () => { if (S.covers.length && await confirmBox(t("removeAllQ"), { danger: true, ok: t("cmDel") })) { S.covers = []; S.sel = null; renderCoverPanel(); renderCovers(); changed(); } };
 $("#btnUnlock").onclick = () => { S.covers.forEach(c => { c.hold = false; }); renderCoverPanel(); changed(); };
 $$("#typeSeg button").forEach(b => b.onclick = () => { S.newType = b.dataset.type; $$("#typeSeg button").forEach(x => x.classList.toggle("on", x === b)); });
 $("#newColor").oninput = e => { S.newColor = e.target.value; };
@@ -1674,6 +1861,7 @@ const ROW_HTML = () => `
 <textarea data-f="src" class="bs" rows="1" placeholder="${t("srcPh")}"></textarea>
 </div>`;
 function renderRows() {
+  renderLangBar();
   const panel = $("#p-lines"), top = panel.scrollTop, box = $("#rows"); box.innerHTML = "";
   const frag = document.createDocumentFragment(), html = ROW_HTML();
   S.segs.forEach((g, i) => {
@@ -1805,7 +1993,7 @@ function syncLook() {
     const v = $("#" + id + "V"); if (v) v.textContent = ty === "n" ? (id === "lkBoxO" ? Math.round(S.style[key] * 100) + "%" : S.style[key]) : "";
   });
   const bv = $("#lkBoxOV"); if (bv) bv.textContent = Math.round(num(S.style.boxOpacity) * 100) + "%";
-  $("#hlWrap").hidden = S.style.anim !== "karaoke";
+  $("#hlWrap").hidden = !WORD_ANIMS.includes(S.style.anim) || S.style.anim === "words";
 }
 LOOK.forEach(([id, key, ty]) => {
   const el = $("#" + id), h = () => {
@@ -1825,7 +2013,7 @@ function renderTpl() {
     box.appendChild(b);
     if (user) {
       const x = document.createElement("button"); x.className = "chip x"; x.textContent = "x"; x.title = t("tplDel");
-      x.onclick = () => { if (!confirm(t("tplDelQ", name))) return; const tp = getTpls(); delete tp[name]; store.set("ss_tpl", JSON.stringify(tp)); renderTpl(); };
+      x.onclick = async () => { if (!(await confirmBox(t("tplDelQ", name), { danger: true, ok: t("cmDel") }))) return; const tp = getTpls(); delete tp[name]; store.set("ss_tpl", JSON.stringify(tp)); renderTpl(); };
       box.appendChild(x);
     }
   };
@@ -1844,8 +2032,8 @@ function renderTpl() {
     qb.appendChild(b);
   });
 }
-$("#btnSaveTpl").onclick = () => {
-  const name = (prompt(t("tplNameQ")) || "").trim(); if (!name) return;
+$("#btnSaveTpl").onclick = async () => {
+  const name = ((await promptBox(t("tplNameQ"), { ph: t("tplNamePh") })) || "").trim(); if (!name) return;
   const tp = getTpls(); const { x: _x, ...look } = S.style; tp[name] = look; store.set("ss_tpl", JSON.stringify(tp)); renderTpl(); toast(t("tplSaved"));
 };
 
@@ -1853,7 +2041,10 @@ $("#btnSaveTpl").onclick = () => {
 const PANELS = ["frame", "lines", "look", "hide", "text", "bg", "fx"], PIC_TABS = ["frame", "text", "bg", "fx"];
 function switchTab(name) {
   S.tab = name;
-  $$(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
+  // the style of the captions is part of the captions: the rail keeps "Captions" lit, the switch above the panel shows which half is open
+  $$(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === name || (name === "look" && b.closest("#rail") && b.dataset.tab === "lines")));
+  $("#capSeg").hidden = !(name === "lines" || name === "look");
+  if (name === "look") renderAnimTiles();
   PANELS.forEach(k => { $("#p-" + k).hidden = k !== name; });
   layer.classList.toggle("editing", name === "hide");
   if (name === "hide") renderCoverPanel();
@@ -1912,9 +2103,9 @@ async function translateOne(text) {
   if (src === tgt) return text;
   return await chain(engineList(src, tgt)).fn(text);
 }
-async function translateAll(upd, p0, p1, notes, list = S.segs) {
-  const src = srcCode(), tgt = SET.tgt;
-  S.tgtLang = tgt;
+async function translateAll(upd, p0, p1, notes, list = S.segs, toLang = null) {
+  const src = srcCode(), tgt = toLang || SET.tgt;
+  if (!toLang) S.tgtLang = tgt;
   if (src === tgt) { list.forEach(g => { g.tr = g.src; }); notes.push(t("sameLang")); return; }
   // Round 0 and 1 use the good engines only (Google, Chrome, Gemini); a group that still fails after a pause goes to MyMemory in round 2.
   // MyMemory is a translation memory with a daily limit and is clearly weaker, so what it translates is marked (seg.eng) and the person is told.
@@ -1976,8 +2167,8 @@ async function fixTexts(upd, p0, p1, notes) {
   if (failed) notes.push("Gemini: " + failed);
   else if (changed) notes.push(t("fixed", changed));
 }
-$("#btnRestoreSrc").onclick = () => {
-  if (!confirm(t("restoreQ"))) return;
+$("#btnRestoreSrc").onclick = async () => {
+  if (!(await confirmBox(t("restoreQ"), { ic: "reset" }))) return;
   S.segs.forEach(g => { if (g.orig !== undefined) { g.src = g.orig; delete g.orig; } });
   renderRows(); changed(); snap(); saveNow();
 };
@@ -2005,7 +2196,7 @@ const nudgeAll = d => {
   clearTimeout(saveTimer); snap();
   const dur = S.video.dur;
   const ds = d < 0 ? Math.max(d, -Math.min(...S.segs.map(g => num(g.s)))) : d;     // nothing goes before zero
-  for (const g of S.segs) { g.s = C.round2(num(g.s) + ds); g.e = Math.min(dur, C.round2(num(g.e) + ds)); if (g.e <= g.s) g.s = Math.max(0, g.e - 0.05); }
+  for (const g of S.segs) { g.s = C.round2(num(g.s) + ds); g.e = Math.min(dur, C.round2(num(g.e) + ds)); if (g.e <= g.s) g.s = Math.max(0, g.e - 0.05); if (g.w) g.w = g.w.map(([s, e]) => [C.round2(s + ds), C.round2(e + ds)]); }
   renderRows(); changed(); snap(); toast(t("nudged", (d > 0 ? "+" : "") + String(d).replace(".", ",")), 2500);
 };
 $("#btnNudgeM").onclick = () => nudgeAll(-0.1); $("#btnNudgeP").onclick = () => nudgeAll(0.1);
@@ -2026,10 +2217,20 @@ async function hearRange(a, b, upd, p0, p1) {
 }
 // Captions from words (times in the clip): cut into sentences, put over the real speech of the piece a..b, stretched to a readable length.
 function segsFromWords(words, lang, a, b, audio) {
-  const segs = C.wordsToSegs(words.map(w => ({ ...w, s: w.s - a, e: w.e - a })), lang);
+  const rel = words.map(w => ({ ...w, s: w.s - a, e: w.e - a }));
+  const segs = C.wordsToSegs(rel, lang);
+  // each caption keeps the real times of its spoken words (word by word highlighting follows the speech, not an estimate)
+  for (const g of segs) {
+    const ws = rel.filter(w => w.s >= num(g.s) - 0.006 && w.e <= num(g.e) + 0.006);
+    if (ws.length && ws.length === String(g.src || "").split(/\s+/).filter(Boolean).length) g.w = ws.map(w => [w.s, w.e]);
+  }
   const al = SET.syncAudio === false ? null : Sy.alignToAudio(segs, audio);
+  const sh = al && al.ok ? num(al.shift) : 0;
   C.retimeSegs(segs, b - a);
-  for (const g of segs) { g.s = C.round2(num(g.s) + a); g.e = C.round2(num(g.e) + a); }
+  for (const g of segs) {
+    g.s = C.round2(num(g.s) + a); g.e = C.round2(num(g.e) + a);
+    if (g.w) g.w = g.w.map(([s, e]) => [C.round2(s + sh + a), C.round2(e + sh + a)]);
+  }
   return { segs, al };
 }
 // The person dragged an edge of the clip past what was heard: the new part is heard and translated, the captions they edited stay as they are.
@@ -2066,6 +2267,44 @@ async function extendHeard() {
   toast(added ? t("extendDone", added) : t("extendNone"), 6000);
 }
 
+/* ---------- several languages: the captions on the video are in one of them, the others wait in g.x[lang] ----------
+   A language chip shows its captions on the video; "+" translates all captions into one more language. The SRT export gives one file per language. */
+const capLangs = () => { const set = new Set([S.tgtLang || SET.tgt]); for (const g of S.segs) for (const k of Object.keys(g.x || {})) set.add(k); return [...set].filter(Boolean); };
+function renderLangBar() {
+  const bar = $("#langBar"); if (!bar) return;
+  const has = S.segs.some(g => (g.tr || "").trim()); bar.hidden = !S.video || !has;
+  if (bar.hidden) return;
+  const box = $("#langChips"); box.innerHTML = "";
+  for (const L of capLangs()) {
+    const b = document.createElement("button"); b.className = "chip lang" + (L === S.tgtLang ? " on" : ""); b.dataset.lang = L; b.textContent = langName(L);
+    if (L !== S.tgtLang) { const x = document.createElement("i"); x.className = "lx"; x.dataset.drop = L; x.textContent = "\u00d7"; x.title = t("langDrop"); b.appendChild(x); }
+    box.appendChild(b);
+  }
+  const sel = $("#langAdd"), have = new Set(capLangs());
+  sel.innerHTML = "";
+  const o0 = document.createElement("option"); o0.value = ""; o0.textContent = t("langAddPh"); sel.appendChild(o0);
+  for (const [c] of C.LANGS) if (!have.has(c) && c !== srcCode()) { const o = document.createElement("option"); o.value = c; o.textContent = langName(c); sel.appendChild(o); }
+}
+function showLang(L) {
+  if (!L || L === S.tgtLang) return;
+  for (const g of S.segs) { g.x = g.x || {}; if (S.tgtLang) g.x[S.tgtLang] = g.tr || ""; g.tr = g.x[L] || ""; delete g.x[L]; if (!Object.keys(g.x).length) delete g.x; }
+  S.tgtLang = L; renderRows(); changed(); snap(); renderLangBar();
+}
+$("#langChips").onclick = e => {
+  const x = e.target.closest("[data-drop]");
+  if (x) { e.stopPropagation(); const L = x.dataset.drop; S.segs.forEach(g => { if (g.x) { delete g.x[L]; if (!Object.keys(g.x).length) delete g.x; } }); changed(); snap(); renderLangBar(); return; }
+  const b = e.target.closest("[data-lang]"); if (b) showLang(b.dataset.lang);
+};
+$("#langAdd").onchange = async e => {
+  const L = e.target.value; e.target.value = ""; if (!L || !S.segs.length) return;
+  const notes = [], copy = S.segs.map(g => ({ s: g.s, e: g.e, src: g.src, tr: "" }));
+  try {
+    await runJob(t("langAdding", langName(L)), upd => translateAll(upd, 0.02, 0.98, notes, copy, L));
+    S.segs.forEach((g, i) => { g.x = g.x || {}; g.x[L] = copy[i].tr || ""; });
+    changed(); snap(); renderLangBar(); toast(t("langAdded", langName(L)), 5000);
+  } catch (err) { reportError(err); }
+};
+
 /* ---------- running the pipeline ---------- */
 async function runPipeline(steps) {
   const v = S.video; if (!v) return;
@@ -2098,8 +2337,8 @@ async function runPipeline(steps) {
   if (notes.length) toast(notes.join(" "), 9000);
 }
 $("#btnGo").onclick = () => runPipeline(pipeSteps());
-$("#btnListen").onclick = () => { if (!S.segs.length || confirm(t("reTranscribeQ"))) runPipeline(pipeSteps()); };
-$("#btnTrAll").onclick = () => { if (!S.segs.length) return; if (confirm(t("reTranslateQ"))) runPipeline(["translate"]); };
+$("#btnListen").onclick = async () => { if (!S.segs.length || await confirmBox(t("reTranscribeQ"), { ic: "mic" })) runPipeline(pipeSteps()); };
+$("#btnTrAll").onclick = async () => { if (!S.segs.length) return; if (await confirmBox(t("reTranslateQ"), { ic: "globe" })) runPipeline(["translate"]); };
 
 /* ---------- export, frame check, test clip (the browser draws and records) ---------- */
 function pickMime() {
@@ -2114,7 +2353,8 @@ function exportState() {
   return st;
 }
 // Plays [from, from+len] of the file in a hidden video, draws each frame with captions on a canvas and records it.
-async function recordRange({ from, len, minSide, bps, onFrac }) {
+async function recordRange({ from, len, minSide, bps, onFrac, pieces }) {
+  const PIECES = pieces && pieces.length ? pieces : [[from, from + len]], total = PIECES.reduce((n, [s, e]) => n + e - s, 0);
   if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) throw new Error(t("noRecorder"));
   const mime = pickMime(), [W, H] = outSize(minSide);
   const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
@@ -2144,22 +2384,33 @@ async function recordRange({ from, len, minSide, bps, onFrac }) {
     drawFrame(ctx, W, H, ev, from - off, state);
     rec.start(500);
     document.addEventListener("visibilitychange", onVis);
-    await ev.play();
-    const result = await new Promise((resolve, reject) => {
-      let lastT = -1, lastMove = performance.now();
-      const step = () => {
-        if (S.expCancel) return resolve("cancel");
-        const cur = ev.currentTime;
-        if (bgv) syncBg(false, cur - off);
-        if (!document.hidden) drawFrame(ctx, W, H, ev, cur - off, state);
-        onFrac(clamp((cur - from) / len, 0, 1));
-        if (cur >= end - 0.03 || ev.ended) return resolve("ok");
-        if (cur !== lastT) { lastT = cur; lastMove = performance.now(); }
-        else if (!document.hidden && performance.now() - lastMove > 12000) return reject(new Error(L("Snimanje je zastalo. Probaj ponovo i ne mijenjaj tab.", "Recording stalled. Try again and do not switch tabs.")));
-        requestAnimationFrame(step);
-      };
-      step();
-    });
+    // the pieces are recorded one after another; between them the recorder waits while the video jumps over the cut part
+    let result = "ok", doneBefore = 0;
+    for (let k = 0; k < PIECES.length && result === "ok"; k++) {
+      const [ps, pe] = PIECES[k];
+      if (k > 0) {
+        rec.pause(); ev.pause();
+        await new Promise(res => { ev.onseeked = res; ev.currentTime = ps; });
+        drawFrame(ctx, W, H, ev, ps - off, state); rec.resume();
+      }
+      await ev.play();
+      result = await new Promise((resolve, reject) => {
+        let lastT = -1, lastMove = performance.now();
+        const step = () => {
+          if (S.expCancel) return resolve("cancel");
+          const cur = ev.currentTime;
+          if (bgv) syncBg(false, cur - off);
+          if (!document.hidden) drawFrame(ctx, W, H, ev, cur - off, state);
+          onFrac(clamp((doneBefore + cur - ps) / total, 0, 1));
+          if (cur >= pe - 0.03 || ev.ended) return resolve("ok");
+          if (cur !== lastT) { lastT = cur; lastMove = performance.now(); }
+          else if (!document.hidden && performance.now() - lastMove > 12000) return reject(new Error(L("Snimanje je zastalo. Probaj ponovo i ne mijenjaj tab.", "Recording stalled. Try again and do not switch tabs.")));
+          requestAnimationFrame(step);
+        };
+        step();
+      });
+      doneBefore += pe - ps;
+    }
     await sleep(200);
     ev.pause();
     if (rec.state !== "inactive") rec.stop();
@@ -2185,11 +2436,13 @@ function seekTo(v, tm) {
     v.currentTime = tm;
   });
 }
-async function pickCodecs(W, H, bps, noAac) {
+async function pickCodecs(W, H, bps, noAac, noHw) {
   if (!window.VideoEncoder || !window.AudioEncoder || !window.VideoFrame || !window.AudioData) return null;
   let video = null, audio = null;
-  for (const codec of ["avc1.64002A", "avc1.4D402A", "avc1.42E02A"]) {
-    try { const c = { codec, width: W, height: H, bitrate: bps, framerate: 30, avc: { format: "avc" } }; if ((await VideoEncoder.isConfigSupported(c)).supported) { video = c; break; } } catch (e) {}
+  outer: for (const codec of ["avc1.64002A", "avc1.4D402A", "avc1.42E02A"]) {
+    for (const hw of noHw ? ["no-preference"] : ["prefer-hardware", "no-preference"]) {
+      try { const c = { codec, width: W, height: H, bitrate: bps, framerate: 30, avc: { format: "avc" }, hardwareAcceleration: hw }; if ((await VideoEncoder.isConfigSupported(c)).supported) { video = c; break outer; } } catch (e) {}
+    }
   }
   if (!video) return null;
   const sr = 48000;
@@ -2198,8 +2451,12 @@ async function pickCodecs(W, H, bps, noAac) {
   }
   return audio ? { video, audio } : null;
 }
-// decodes the sound of the file once and returns the part [from, from+len] as planar 48 kHz stereo (or null when the file has no sound)
+// the whole-file decoder is used only up to this size: above it the browser tab can run out of memory
+const BIG_FILE = 1200 * 1024 * 1024;
+// returns the part [from, from+len] as planar stereo at rate sr (or null when the file has no sound); only that part is decoded
 async function soundRange(from, len, sr) {
+  try { const r = await readSound(S.file, { from, to: from + len, rate: sr }); if (r) return { l: r.chans[0], r: r.chans[1], n: r.n, sr }; } catch (e) {}
+  if (S.file.size > BIG_FILE) return null;
   const ac = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: sr });
   let ab;
   try { ab = await ac.decodeAudioData(await S.file.arrayBuffer()); } catch (e) { return null; } finally { ac.close(); }
@@ -2208,20 +2465,43 @@ async function soundRange(from, len, sr) {
   const l = ab.getChannelData(0).subarray(a0, a0 + n), r = (ab.numberOfChannels > 1 ? ab.getChannelData(1) : ab.getChannelData(0)).subarray(a0, a0 + n);
   return { l, r, n, sr };
 }
-async function renderOffline({ from, len, minSide, bps, onFrac, noAac }) {
+// the sound of several parts of the recording, one after another (the file is decoded once)
+async function soundPieces(pieces, sr) {
+  if (pieces.length === 1) return soundRange(pieces[0][0], pieces[0][1] - pieces[0][0], sr);
+  try {
+    const got = []; for (const [s0, e0] of pieces) { const r = await readSound(S.file, { from: s0, to: e0, rate: sr }); if (!r) throw new Error("none"); got.push(r); }
+    const n = got.reduce((x, r) => x + r.n, 0), l = new Float32Array(n), rr = new Float32Array(n);
+    let o = 0; for (const g of got) { l.set(g.chans[0], o); rr.set(g.chans[1], o); o += g.n; }
+    return { l, r: rr, n, sr };
+  } catch (e) {}
+  if (S.file.size > BIG_FILE) return null;
+  const ac = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: sr });
+  let ab;
+  try { ab = await ac.decodeAudioData(await S.file.arrayBuffer()); } catch (e) { return null; } finally { ac.close(); }
+  const parts = pieces.map(([s, e]) => { const a0 = Math.max(0, Math.floor(s * sr)), n = Math.max(0, Math.min(ab.length - a0, Math.ceil((e - s) * sr))); return [a0, n]; });
+  const n = parts.reduce((x, [, k]) => x + k, 0); if (!n) return null;
+  const l = new Float32Array(n), r = new Float32Array(n), L = ab.getChannelData(0), R = ab.numberOfChannels > 1 ? ab.getChannelData(1) : L;
+  let o = 0; for (const [a0, k] of parts) { l.set(L.subarray(a0, a0 + k), o); r.set(R.subarray(a0, a0 + k), o); o += k; }
+  return { l, r, n, sr };
+}
+async function renderOffline({ from, len, minSide, bps, onFrac, noAac, noHw, pieces }) {
+  // the parts of the recording that go into the video (absolute times): one, or several when parts were cut out
+  const PIECES = pieces && pieces.length ? pieces : [[from, from + len]];
+  len = PIECES.reduce((n, [s, e]) => n + e - s, 0);
   const [W, H] = outSize(minSide), FPS = 30;
-  const codecs = await pickCodecs(W, H, bps, noAac);
+  const codecs = await pickCodecs(W, H, bps, noAac, noHw);
   if (!codecs) return null;
   const { Muxer, ArrayBufferTarget } = await import("./vendor/mp4-muxer.js");
   const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
   const ctx = cv.getContext("2d");
-  const hasVideo = S.video.hasVideo !== false;
+  // a hidden video is not decoded at all: only its sound is used, and the frames are drawn by time as fast as the encoder takes them
+  const hasVideo = S.video.hasVideo !== false && !(S.scene && S.scene.hideVideo);
   const ev = document.createElement("video"); ev.muted = true; ev.playsInline = true; ev.preload = "auto"; ev.src = S.url;
   let venc = null, aenc = null, fail = null;
   try {
     await new Promise((res, rej) => { ev.onloadedmetadata = res; ev.onerror = () => rej(new Error(t("exportOpenFail"))); setTimeout(() => rej(new Error(t("exportOpenFail"))), 20000); });
     onFrac(0.01);
-    const snd = await soundRange(from, len, codecs.audio.cfg.sampleRate);
+    const snd = await soundPieces(PIECES, codecs.audio.cfg.sampleRate);
     checkCancel(); if (S.expCancel) throw new Error("cancelled");
     const target = new ArrayBufferTarget();
     const muxer = new Muxer({ target, fastStart: "in-memory", firstTimestampBehavior: "offset",
@@ -2243,13 +2523,16 @@ async function renderOffline({ from, len, minSide, bps, onFrac, noAac }) {
       }
     }
     const state = exportState(), off = S.video.off, N = Math.max(1, Math.round(len * FPS)), DT = 1 / FPS;
+    const OS = []; { let o = 0; for (const [s, e] of PIECES) { OS.push(o); o += e - s; } }       // where each piece starts in the finished video
+    const pieceOf = i => { const tt = i * DT; let k = 0; while (k < PIECES.length - 1 && tt >= OS[k + 1] - 1e-9) k++; return k; };
+    const srcT = i => { const k = pieceOf(i); return Math.min(PIECES[k][1], PIECES[k][0] + i * DT - OS[k]); };
     const bgv = state.bgVideo && S.scene && S.scene.bg.type === "clip" ? state.bgVideo : null;
     if (bgv) { syncBg(true, from - off); bgv.play().catch(() => {}); }
     let nextI = 0;
     const emit = async () => {
-      const tm = nextI * DT;
-      if (bgv) { bgv.playbackRate = ev.playbackRate || 1; syncBg(false, from + tm - off); }
-      drawFrame(ctx, W, H, ev, from + tm - off, state);
+      const st = srcT(nextI);
+      if (bgv) { bgv.playbackRate = ev.playbackRate || 1; syncBg(false, st - off); }
+      drawFrame(ctx, W, H, ev, st - off, state);
       const fr = new VideoFrame(cv, { timestamp: Math.round(nextI * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
       venc.encode(fr, { keyFrame: nextI % 60 === 0 }); fr.close();
       nextI++;
@@ -2265,41 +2548,53 @@ async function renderOffline({ from, len, minSide, bps, onFrac, noAac }) {
     // 1) the video simply plays and every decoded picture is used (no seeking, which is very slow on long videos)
     let played = false;
     if (hasVideo && typeof ev.requestVideoFrameCallback === "function") {
-      await seekTo(ev, from);
-      let rate = 1; ev.playbackRate = rate;
-      let waiter = null, dead = false;
+      let rate = 1, maxRate = 3, frameDt = 1; ev.playbackRate = rate;
+      let waiter = null, dead = false, stalled = false;
       const onEnd = () => { if (waiter) waiter(null); };
       ev.addEventListener("ended", onEnd);
       const pump = () => ev.requestVideoFrameCallback((now, meta) => { if (waiter) waiter(meta); if (!dead) pump(); });
       pump();
       const nextFrame = () => new Promise(res => { waiter = m => { waiter = null; clearTimeout(to); res(m); }; const to = setTimeout(() => { if (waiter) { waiter = null; res("timeout"); } }, 2500); });
-      ev.play().catch(() => {});
-      let stalled = false;
-      while (nextI < N) {
-        if (S.expCancel) { dead = true; ev.pause(); throw new Error("cancelled"); }
-        if (fail) throw fail;
-        const meta = await nextFrame();
-        if (meta === "timeout") { stalled = true; break; }          // no frames are shown (hidden tab?): use seeking instead
-        const r = meta ? meta.mediaTime - from : len;
-        if (meta) played = true;
-        while (nextI < N && (nextI * DT <= r + 0.035 || !meta)) { await emit(); }
-        // keep up: if we are behind the picture, slow the video down; if there is room, speed it up
-        const lag = (ev.currentTime - from) - nextI * DT;
-        if (lag > 0.2 && rate > 0.1) { rate = Math.max(0.1, rate / 2); ev.playbackRate = rate; }
-        else if (lag < 0.03 && rate < 1.5) { rate = Math.min(1.5, rate * 1.25); ev.playbackRate = rate; }
-        await backpressure();
-        if (!meta) break;
-        if (ev.currentTime >= from + len + 0.2) break;
+      for (let k = 0; k < PIECES.length && !stalled; k++) {
+        const [ps, pe] = PIECES[k], os = OS[k], endI = k === PIECES.length - 1 ? N : Math.min(N, Math.round((os + pe - ps) * FPS));
+        await seekTo(ev, ps); ev.playbackRate = rate; ev.play().catch(() => {});
+        let lastMt = null;
+        while (nextI < endI) {
+          if (S.expCancel) { dead = true; ev.pause(); throw new Error("cancelled"); }
+          if (fail) throw fail;
+          const meta = await nextFrame();
+          if (meta === "timeout") { stalled = true; break; }          // no frames are shown (hidden tab?): use seeking instead
+          const r = meta ? meta.mediaTime - ps : pe - ps;
+          if (meta) {
+            played = true;
+            // a picture of the file left out (the player could not keep up) is never accepted: the speed goes down and stays below that
+            if (lastMt != null) {
+              const d = meta.mediaTime - lastMt;
+              if (d > 0) frameDt = Math.min(frameDt, d);
+              if (d > frameDt * 1.6 && frameDt < 0.2) { maxRate = Math.max(0.5, rate * 0.75); rate = maxRate * 0.9; ev.playbackRate = rate; }
+            }
+            lastMt = meta.mediaTime;
+          }
+          while (nextI < endI && (nextI * DT - os <= r + 0.035 || !meta)) { await emit(); }
+          // keep up: if we are behind the picture, slow the video down; if there is room, speed it up
+          const lag = (ev.currentTime - ps) - (nextI * DT - os);
+          if (lag > 0.2 && rate > 0.1) { rate = Math.max(0.1, rate / 2); ev.playbackRate = rate; }
+          else if (lag < 0.03 && rate < maxRate) { rate = Math.min(maxRate, rate * 1.25); ev.playbackRate = rate; }
+          await backpressure();
+          if (!meta) break;
+          if (ev.currentTime >= pe + 0.2) break;
+        }
+        ev.pause();
+        // the end of the piece (or of the file) was reached: hold its last picture for its remaining frames
+        while (nextI < endI && !stalled) { await emit(); await backpressure(); }
       }
       dead = true; ev.pause(); ev.removeEventListener("ended", onEnd);
-      // the end of the file or of the range was reached: hold the last picture for the remaining frames
-      while (nextI < N && !stalled) { await emit(); await backpressure(); }
     }
     // 2) fallback (and audio-only files): take the pictures one by one
     while (nextI < N) {
       if (S.expCancel) throw new Error("cancelled");
       if (fail) throw fail;
-      if (hasVideo) await seekTo(ev, from + nextI * DT);
+      if (hasVideo) await seekTo(ev, srcT(nextI));
       await emit();
       while (venc.encodeQueueSize > 8) await new Promise(r => venc.addEventListener("dequeue", r, { once: true }));
       if (!hasVideo && nextI % 4 === 0) await yieldNow();
@@ -2322,9 +2617,9 @@ async function renderRange(opts) {
   } catch (e) {
     if (e.message === "cancelled") throw e;
     console.warn("offline export failed:", e);
-    try {  // the AAC encoder is the most likely culprit: try again with Opus sound
+    try {  // the AAC encoder or the hardware video encoder is the most likely culprit: try again with Opus sound and the software encoder
       opts.onFrac(0);
-      const r = await renderOffline({ ...opts, noAac: true });
+      const r = await renderOffline({ ...opts, noAac: true, noHw: true });
       if (r) return r;
     } catch (e2) {
       if (e2.message === "cancelled") throw e2;
@@ -2337,44 +2632,186 @@ async function renderRange(opts) {
 }
 
 function updExScene() {
-  const sz = $("#exSize").value, [W, H] = outSize(sz === "original" ? 1080 : +sz), len = S.trim.b - S.trim.a;
-  $("#exScene").textContent = t("exScene", S.scene.format === "original" ? t("fmOriginal") : S.scene.format, W, H, fmtDur(len)) + (S.exCaps === "with" && !S.cues.length ? " " + t("noCapsNote") : "");
+  const sz = $("#exSize").value, [W, H] = outSize(sz === "original" ? 1080 : +sz), len = X.keptLength(S.trim.a, S.trim.b, S.cuts || []), what = $("#exCaps").value;
+  $("#exScene").textContent = t("exScene", S.scene.format === "original" ? t("fmOriginal") : S.scene.format, W, H, fmtDur(len)) + (what === "with" && !S.cues.length ? " " + t("noCapsNote") : "");
+  // the choices are cards and buttons; the hidden selects keep the values
+  $$("#exWhat button").forEach(b => b.classList.toggle("on", b.dataset.v === what));
+  $$("#exSz button").forEach(b => b.classList.toggle("on", b.dataset.v === sz));
+  $$("#exQ button").forEach(b => b.classList.toggle("on", b.dataset.v === $("#exSpeed").value));
+  $("#exVidOpts").hidden = !(what === "with" || what === "without");
+  $("#exSummary").textContent = t("exSum", S.video.name, fmtDur(len));
+  // a rough time: what this computer needed last time, else about the length of the clip (a hidden video is much faster)
+  const k = S.scene && S.scene.hideVideo ? 0.25 : num(SET.exSpeedK, 1.1);
+  const mb = (W * H * 30 * ($("#exSpeed").value === "high" ? 0.25 : 0.13) * len / 8 / 1048576).toFixed(0);
+  $("#exEst").textContent = what === "srt" ? t("exEstSrt") : what === "audio" ? t("exEstAudio") : t("exEst", fmtDur(Math.max(2, len * k * (sz === "original" ? 1.4 : sz === "480" ? 0.7 : 1))), mb);
+  $("#doExport span").textContent = t(what === "srt" ? "exGoSrt" : what === "audio" ? "exGoAudio" : "makeVideo");
 }
+$("#exWhat").onclick = e => { const b = e.target.closest("button[data-v]"); if (!b) return; $("#exCaps").value = b.dataset.v; S.exCaps = b.dataset.v === "without" ? "without" : "with"; updExScene(); exThumb(); };
+$("#exSz").onclick = e => { const b = e.target.closest("button[data-v]"); if (!b) return; $("#exSize").value = b.dataset.v; updExScene(); };
+$("#exQ").onclick = e => { const b = e.target.closest("button[data-v]"); if (!b) return; $("#exSpeed").value = b.dataset.v; updExScene(); };
+// a picture of the frame as it will be exported (with captions when they are chosen)
+function exThumb() {
+  try {
+    const h = 300, ar = sceneActive() ? sceneAr() : S.video.w / S.video.h, w = Math.max(40, Math.round(h * ar));
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    drawFrame(c.getContext("2d"), w, h, vid, ct(), { ...exportState(), showCaptions: $("#exCaps").value === "with" });
+    $("#exThumb").src = c.toDataURL("image/jpeg", 0.8);
+  } catch (e) {}
+}
+// only the sound of the clip (the cut parts left out): M4A, or WAV where the browser has no AAC encoder
+async function exportAudio() {
+  const off0 = S.video.off, pieces = X.keptPieces(S.trim.a, S.trim.b, S.cuts || []).map(([a, b]) => [a + off0, b + off0]);
+  const snd = await soundPieces(pieces, 48000);
+  if (!snd) throw new Error(t("noAudio"));
+  try {
+    if (!window.AudioEncoder) throw new Error("no encoder");
+    const cfg = { codec: "mp4a.40.2", sampleRate: 48000, numberOfChannels: 2, bitrate: 192000 };
+    if (!(await AudioEncoder.isConfigSupported(cfg)).supported) throw new Error("no aac");
+    const { Muxer, ArrayBufferTarget } = await import("./vendor/mp4-muxer.js");
+    const target = new ArrayBufferTarget(), mux = new Muxer({ target, fastStart: "in-memory", audio: { codec: "aac", numberOfChannels: 2, sampleRate: 48000 } });
+    let fail = null; const enc = new AudioEncoder({ output: (c, m) => mux.addAudioChunk(c, m), error: e => { fail = e; } }); enc.configure(cfg);
+    for (let o = 0; o < snd.n; o += 48000) {
+      const k = Math.min(48000, snd.n - o), buf = new Float32Array(k * 2); buf.set(snd.l.subarray(o, o + k), 0); buf.set(snd.r.subarray(o, o + k), k);
+      const ad = new AudioData({ format: "f32-planar", sampleRate: 48000, numberOfFrames: k, numberOfChannels: 2, timestamp: Math.round(o / 48000 * 1e6), data: buf }); enc.encode(ad); ad.close();
+      if (fail) throw fail;
+    }
+    await enc.flush(); enc.close(); mux.finalize();
+    return { blob: new Blob([target.buffer], { type: "audio/mp4" }), ext: "m4a" };
+  } catch (e) {
+    return { blob: encodeWav({ numberOfChannels: 2, length: snd.n, sampleRate: snd.sr, getChannelData: c => (c ? snd.r : snd.l) }), ext: "wav" };
+  }
+}
+function showExportResult(blob, name, isVideo) {
+  if ($("#exLink").dataset.url) URL.revokeObjectURL($("#exLink").dataset.url);
+  const url = URL.createObjectURL(blob);
+  $("#exLink").href = url; $("#exLink").dataset.url = url; $("#exLink").download = name;
+  $("#exLink span").textContent = t(isVideo ? "dlVideo" : "dlFile");
+  $("#exPath").textContent = name + ", " + (blob.size / 1048576).toFixed(1) + " MB";
+  const pv = $("#exPlay"); pv.hidden = !isVideo; if (isVideo) pv.src = url; else pv.removeAttribute("src");
+  $("#exOptions").hidden = true; $("#exResult").hidden = false; show("mdExport");
+}
+
 $("#btnExport").onclick = () => {
   setStep(3);
   S.exCaps = S.segs.some(g => (g.tr || "").trim()) ? "with" : "without";
   $("#exCaps").value = S.exCaps;
   $("#exSize").value = SET.fast ? "720" : "original"; $("#exSpeed").value = "normal";
-  updExScene();
+  updExScene(); exThumb();
   $("#exOptions").hidden = false; $("#exResult").hidden = true; show("mdExport");
 };
 $("#exSize").onchange = updExScene;
-$("#exCaps").onchange = e => { S.exCaps = e.target.value; updExScene(); };
+$("#exCaps").onchange = e => { S.exCaps = e.target.value === "without" ? "without" : "with"; updExScene(); exThumb(); };
+$("#btnProj").onclick = () => {
+  saveNow(); const key = projKey(), k = P.parseKey(key);
+  const a = document.createElement("a"), url = URL.createObjectURL(new Blob([P.toFile(key, store.get(key, "{}"))], { type: "application/json" }));
+  a.href = url; a.download = k.name.replace(/\.[^.]+$/, "") + ".subtitle-studio.json"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+  toast(t("projSaved"), 4000);
+};
+
 $("#doExport").onclick = async () => {
+  const what = $("#exCaps").value;
+  if (what === "srt") { $("#btnSrt").click(); return; }
   hide("mdExport");
-  const sz = $("#exSize").value, high = $("#exSpeed").value === "high";
-  const minSide = sz === "original" ? 1080 : +sz, [W, H] = outSize(minSide);
-  const bps = clamp(W * H * 30 * (high ? 0.25 : 0.13), 2.5e6, 20e6);
+  if (what === "audio") {
+    try {
+      const res = await runJob(t("exAudioBusy"), async () => exportAudio(), t("exNote"));
+      showExportResult(res.blob, (S.video.name.replace(/\.[^.]+$/, "") || "audio") + "_zvuk." + res.ext, false);
+    } catch (e) { reportError(e); }
+    return;
+  }
+  const lenK = X.keptLength(S.trim.a, S.trim.b, S.cuts || []);
+  if (lenK > LONG_CLIP && !(await confirmBox(t("longClipQ", fmtH(lenK)), { ic: "clip" }))) return;
+  SET.lastEx = { size: $("#exSize").value, high: $("#exSpeed").value === "high" }; saveSet();
   try {
     S.exCaps = $("#exCaps").value;
-    const res = await runJob(t("exporting", 0), upd => renderRange({ from: S.video.off + S.trim.a, len: S.trim.b - S.trim.a, minSide, bps, onFrac: f => upd(t("exporting", Math.round(f * 100)), f) }), t("exNote"));
-    const ext = /mp4/.test(res.mime) ? "mp4" : "webm";
-    const name = (S.video.name.replace(/\.[^.]+$/, "") || "video") + (S.exCaps === "without" ? "_clip." : "_subtitled.") + ext;
-    if ($("#exLink").dataset.url) URL.revokeObjectURL($("#exLink").dataset.url);
-    const url = URL.createObjectURL(res.blob);
-    $("#exLink").href = url; $("#exLink").dataset.url = url; $("#exLink").download = name;
-    $("#exPath").textContent = name + ", " + (res.blob.size / 1048576).toFixed(1) + " MB" + (ext === "webm" ? "\n" + t("webmNote") : "");
-    $("#exOptions").hidden = true; $("#exResult").hidden = false; show("mdExport");
+    const r = await exportVideo(SET.lastEx);
+    showExportResult(r.blob, r.name, true);
   } catch (e) { reportError(e); }
 };
+// a clip longer than this is allowed, but the person is asked first: the export keeps its sound in memory and takes long
+const LONG_CLIP = 30 * 60;
+// Makes the video of the open clip as set in the editor (the export window and the batch export use it). label: what the busy window says first.
+async function exportVideo({ size, high }, label = "") {
+  const t0 = performance.now();
+  const minSide = size === "original" ? 1080 : +size, [W, H] = outSize(minSide);
+  const bps = clamp(W * H * 30 * (high ? 0.25 : 0.13), 2.5e6, 20e6);
+  const off0 = S.video.off, pieces = (S.cuts && S.cuts.length) ? X.keptPieces(S.trim.a, S.trim.b, S.cuts).map(([a, b]) => [a + off0, b + off0]) : null;
+  const res = await runJob(label + t("exporting", 0), upd => renderRange({ from: off0 + S.trim.a, len: S.trim.b - S.trim.a, pieces, minSide, bps, onFrac: f => upd(label + t("exporting", Math.round(f * 100)), f) }), t("exNote"));
+  const ext = /mp4/.test(res.mime) ? "mp4" : "webm";
+  const name = (S.video.name.replace(/\.[^.]+$/, "") || "video") + (S.video.windowed ? "_" + fmtH(S.video.off + S.trim.a).replace(/:/g, "-") : "") + (S.exCaps === "without" ? "_clip." : "_subtitled.") + ext;
+  // how long this computer needed per second of video: the next estimate uses it
+  const lenK = X.keptLength(S.trim.a, S.trim.b, S.cuts || []); if (lenK > 2 && !(S.scene && S.scene.hideVideo)) { SET.exSpeedK = +((performance.now() - t0) / 1000 / lenK).toFixed(2); saveSet(); }
+  return { blob: res.blob, name };
+}
+
+/* ---------- batch export: the marked suggestions are opened one after another, get their captions and are exported with the last export settings ---------- */
+function renderBatchBar() {
+  const n = S.batchSel ? [...S.batchSel].filter(i => S.cands[i]).length : 0;
+  $("#batchBar").hidden = !S.cands.length; $("#batchN").textContent = t("batchN", n); $("#batchGo").disabled = !n;
+}
+$("#batchAll").onclick = () => { S.batchSel = new Set(S.cands.map((_, i) => i)); renderCands(); };
+$("#batchGo").onclick = async () => {
+  const idx = [...(S.batchSel || [])].filter(i => S.cands[i]).sort((a, b) => S.cands[a].s - S.cands[b].s);
+  if (!idx.length) return;
+  if (!(await confirmBox(t("batchQ", idx.length), { ok: t("batchGo"), ic: "files" }))) return;
+  const set = SET.lastEx || { size: SET.fast ? "720" : "original", high: false }, done = [];
+  let stop = false;
+  for (let k = 0; k < idx.length && !stop; k++) {
+    const c = S.cands[idx[k]], lbl = t("batchOf", k + 1, idx.length) + "  ";
+    try {
+      S.preWords = c.words ? { from: c.s, to: c.e, lang: c.lang, engine: c.engine, words: c.words } : null;
+      S.autoRestore = true; S.quietOpen = true;
+      await openClip(c.s, c.e);
+      if (!S.segs.length) await runPipeline(pipeSteps());
+      if (S.cancelled) throw new Error("cancelled");
+      await waitReady();
+      S.exCaps = S.segs.some(g => (g.tr || "").trim()) ? "with" : "without";
+      const r = await exportVideo(set, lbl);
+      c.done = true; done.push({ ...r, c });
+    } catch (e) { if (e.message === "cancelled") stop = true; else done.push({ err: e.message, c }); }
+    finally { S.quietOpen = false; }
+  }
+  saveCands(); saveNow(); if (S.full) enterClips(S.full);
+  showBatch(done, stop);
+};
+// the editor's video must have its first frame before export
+function waitReady() { return vid.readyState >= 2 ? Promise.resolve() : new Promise(r => { vid.addEventListener("loadeddata", r, { once: true }); setTimeout(r, 8000); }); }
+function showBatch(done, stopped) {
+  const box = $("#batchList"); box.innerHTML = "";
+  (S.batchUrls || []).forEach(u => URL.revokeObjectURL(u)); S.batchUrls = [];
+  for (const d of done) {
+    const row = document.createElement("div"); row.className = "brow" + (d.err ? " bad" : "");
+    const nm = document.createElement("span"); nm.textContent = "#" + (d.c.rank || "") + "  " + fmtH(d.c.s) + " - " + fmtH(d.c.e);
+    row.appendChild(nm);
+    if (d.err) { const e = document.createElement("span"); e.className = "mu small"; e.textContent = d.err; row.appendChild(e); }
+    else {
+      const url = URL.createObjectURL(d.blob); S.batchUrls.push(url);
+      const a = document.createElement("a"); a.className = "btn sm"; a.href = url; a.download = d.name; a.textContent = (d.blob.size / 1048576).toFixed(1) + " MB"; a.innerHTML = icon("export", 14) + a.innerHTML; row.appendChild(a);
+    }
+    box.appendChild(row);
+  }
+  const ok = done.filter(d => !d.err).length;
+  $("#batchSum").textContent = t("batchSum", ok, done.length) + (stopped ? " " + t("batchStopped") : "");
+  $("#batchDlAll").disabled = !ok; show("mdBatch");
+}
+$("#batchDlAll").onclick = async () => { for (const a of $$("#batchList a")) { a.click(); await new Promise(r => setTimeout(r, 700)); } };
 const srtT = x => { let ms = Math.round(Math.max(0, x) * 1000); const h = Math.floor(ms / 3600000); ms %= 3600000; const m = Math.floor(ms / 60000); ms %= 60000; const s = Math.floor(ms / 1000); ms %= 1000; const p = (n, l = 2) => String(n).padStart(l, "0"); return p(h) + ":" + p(m) + ":" + p(s) + "," + p(ms, 3); };
 $("#btnSrt").onclick = () => {
-  let cues = buildCues(true); if (trimOn()) cues = Cap.cutRange(cues, S.trim.a, S.trim.b);
+  const langs = capLangs(), keep = S.tgtLang;
+  if (langs.length > 1) {          // one SRT per language: each language is put on the video for a moment, its file made, then the first one comes back
+    for (const L of langs) { showLang(L); srtFile(L); }
+    showLang(keep); toast(t("srtMany", langs.length), 5000); return;
+  }
+  srtFile(keep);
+};
+function srtFile(L) {
+  let cues = buildCues(true);
+  cues = (S.cuts && S.cuts.length) ? X.mapItems(cues, S.trim.a, S.trim.b, S.cuts) : trimOn() ? Cap.cutRange(cues, S.trim.a, S.trim.b) : cues;
   if (!cues.length) { toast(t("noLinesYet")); return; }
   const txt = cues.map((c, i) => (i + 1) + "\n" + srtT(c.s) + " --> " + srtT(c.e) + "\n" + c.lines.join("\n") + "\n").join("\n");
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: "text/plain;charset=utf-8" }));
-  a.download = (S.video.name.replace(/\.[^.]+$/, "") || "subtitles") + ".srt"; a.click();
-};
+  a.download = (S.video.name.replace(/\.[^.]+$/, "") || "subtitles") + (capLangs().length > 1 ? "." + L : "") + ".srt"; a.click();
+}
 $("#btnFrame").onclick = async () => {
   if (!S.video) return;
   vid.pause(); S.exCaps = "with";
@@ -2405,16 +2842,43 @@ function renderEng() {
   const nm = { groq: "Groq", cloudflare: "Cloudflare", browser: t("engLocal", S.device === "webgpu" ? "GPU" : "CPU") }[SET.asr];
   const hasGroq = !!String(SET.groqKey || "").trim(), cf = cfAvailable(), gem = !!String(SET.gkey || "").trim();
   const pills = [[hasGroq, t("pillGroqOn"), t("pillGroqOff")], [cf, t("pillCfOn"), t("pillCfOff")], [true, t("pillLocal", S.device === "webgpu" ? "GPU" : "CPU"), ""], [gem, t("pillGemOn"), t("pillGemOff")]];
+  const cool = coolMap(), us = usage(), hm = ms => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const rows = [
+    ["groq", "Groq", hasGroq, hasGroq ? t("engKeyOk") : t("engNeedsKey")],
+    ["cloudflare", "Cloudflare", cf, cf ? t("engReady") : t("engNotFound")],
+    ["local", t("engLocal", S.device === "webgpu" ? "GPU" : "CPU"), true, t("engAlways")],
+  ];
   ["#homeEng", "#setEng"].forEach(id => {
     const box = $(id); if (!box) return; box.innerHTML = "";
     const h = document.createElement("h3"); h.textContent = manual ? t("engTitleManual", nm) : t("engTitleAuto");
     const p = document.createElement("p"); p.textContent = t(manual ? "engSubManual" : "engSub");
     const row = document.createElement("div"); row.className = "pills";
     pills.forEach(([ok, on, off]) => { const x = document.createElement("span"); x.className = "pill " + (ok ? "ok" : "warn"); x.textContent = ok ? on : off; row.appendChild(x); });
-    box.append(h, p, row);
+    // one line per engine: is it ready, how much it heard today, and for Cloudflare the shared daily allowance
+    const list = document.createElement("div"); list.className = "engrows";
+    for (const [eid, name, ok, state] of rows) {
+      const stt = U.engineStatus(eid, us, cool[eid]), r = document.createElement("div"); r.className = "engrow " + (stt.resting ? "rest" : ok ? "ok" : "off");
+      const dot = document.createElement("i"); dot.className = "edot";
+      const nmEl = document.createElement("b"); nmEl.textContent = name;
+      const st = document.createElement("span"); st.className = "mu small"; st.textContent = stt.resting ? t("engResting", hm(stt.resting)) : state;
+      const used = document.createElement("span"); used.className = "eused"; used.textContent = t("engToday", String(stt.usedMin).replace(".", ","));
+      r.append(dot, nmEl, st, used);
+      if (eid === "cloudflare" && ok) {
+        const bar = document.createElement("div"); bar.className = "ebar"; bar.title = t("engCfShared", U.CF_MIN_DAY);
+        const fill = document.createElement("i"); fill.style.width = Math.max(2, stt.share * 100) + "%"; bar.appendChild(fill);
+        const note = document.createElement("span"); note.className = "mu small enote"; note.textContent = t("engCfShared", U.CF_MIN_DAY);
+        r.append(bar, note);
+      }
+      list.appendChild(r);
+    }
+    box.append(h, p, list, row);
   });
 }
 function renderHomeInfo() {
+  $("#homeLimits").innerHTML = "";
+  for (const [ic, key, arg] of [["film", "limRec", ""], ["clip", "limClip", ""], ["zap", "limCf", String(U.CF_MIN_DAY)]]) {
+    const d = document.createElement("span"); d.className = "lim"; d.innerHTML = icon(ic, 14); const sp = document.createElement("span"); sp.textContent = t(key, arg); d.appendChild(sp); $("#homeLimits").appendChild(d);
+  }
   $("#homeInfo").textContent = t("homeInfo", SET.lang === "auto" ? t("auto") : langName(SET.lang), langName(SET.tgt), optLabel("#setModel"), optLabel("#setEngine"));
 }
 function syncSettings() {
@@ -2440,7 +2904,7 @@ bindSet("setLang", "lang"); bindSet("setTgt", "tgt"); bindSet("setModel", "model
 bindSet("setAuto", "auto", "b"); bindSet("setFast", "fast", "b"); bindSet("setGKey", "gkey", "t"); bindSet("setGModel", "gmodel", "t");
 bindSet("setPolish", "polish", "b"); bindSet("setDevice", "device"); bindSet("setHost", "host", "t"); bindSet("setAsr", "asr"); bindSet("setAsrHost", "asrHost", "t");
 bindSet("setNoKeep", "noKeep", "b"); bindSet("setView", "view"); bindSet("setGroqKey", "groqKey", "t"); bindSet("setGroqModel", "groqModel"); bindSet("setGlossary", "glossary", "t"); bindSet("setFixText", "fixText", "b");
-AUTO.ready.then(() => { if (AUTO.asr) $("#setAsrHost").placeholder = AUTO.asr; if (AUTO.hf) $("#setHost").placeholder = AUTO.hf; });
+AUTO.ready.then(() => { if (AUTO.asr) $("#setAsrHost").placeholder = AUTO.asr; if (AUTO.hf) $("#setHost").placeholder = AUTO.hf; renderEng(); });   // the card is drawn again once the Worker is found (it said "not available" before)
 $("#btnAsrTest").onclick = async () => {
   await AUTO.ready;
   const h = asrHost(); if (!h) { toast(t("asrNoNet")); return; }
@@ -2497,13 +2961,49 @@ function showSec(sec) {
 }
 $$("#setNav button").forEach(b => b.onclick = () => showSec(b.dataset.sec));
 $("#btnSettings").onclick = () => { syncSettings(); show("mdSettings"); };
-$("#btnHelp").onclick = () => show("mdHelp");
+/* ---------- help: picture cards and a short guided tour instead of a wall of text ---------- */
+const HELP = [            // icon, title key, text key, where the tour step points
+  ["open", "h1T", "h1X", "#drop"], ["clip", "h2T", "h2X", "#hIn"], ["cut", "h3T", "h3X", "#wave"],
+  ["cc", "h4T", "h4X", '#rail [data-tab="lines"]'], ["palette", "h5T", "h5X", '#capSeg [data-tab="look"]'],
+  ["film", "h6T", "h6X", '#rail [data-tab="frame"]'], ["image", "h7T", "h7X", '#rail [data-tab="bg"]'], ["export", "h8T", "h8X", "#btnExport"]];
+function renderHelp() {
+  const g = $("#helpGrid"); g.innerHTML = "";
+  for (const [ic, ti, tx] of HELP) {
+    const d = document.createElement("div"); d.className = "hcard";
+    d.innerHTML = `<span class="hic">${icon(ic, 22)}</span><b></b><p></p>`;
+    d.querySelector("b").textContent = t(ti); d.querySelector("p").textContent = t(tx); g.appendChild(d);
+  }
+  const k = $("#keysList"); k.innerHTML = "";
+  for (const [keys, what] of [["Space", "kPlay"], ["\u2190 \u2192", "kSeek"], ["Ctrl+Z / Ctrl+Y", "kUndo"], ["Delete", "kCut"], ["Esc", "kEsc"], ["I / O", "kInOut"]]) {
+    const r = document.createElement("div"); r.className = "krow"; const kb = document.createElement("kbd"); kb.textContent = keys; const sp = document.createElement("span"); sp.textContent = t(what); r.append(kb, sp); k.appendChild(r);
+  }
+}
+async function runTour() {
+  hide("mdHelp");
+  const steps = [
+    { el: "#drop", title: t("h1T"), text: t("h1X") },
+    { el: "#projBox", title: t("projTitle"), text: t("tProj") },
+    { el: "#steps", title: t("tStepsT"), text: t("tSteps") },
+    { el: "#hIn", title: t("h2T"), text: t("h2X") },
+    { el: "#wave", title: t("h3T"), text: t("h3X") },
+    { el: '#rail [data-tab="lines"]', title: t("h4T"), text: t("h4X") },
+    { el: "#capSeg", title: t("h5T"), text: t("h5X") },
+    { el: '#rail [data-tab="frame"]', title: t("h6T"), text: t("h6X") },
+    { el: '#rail [data-tab="bg"]', title: t("h7T"), text: t("h7X") },
+    { el: "#btnSnap", title: t("snapLbl"), text: t("snapTip") },
+    { el: "#homeEng", title: t("tEngT"), text: t("tEng") },
+    { el: "#btnExport", title: t("h8T"), text: t("h8X") }];
+  await tour(steps, { next: t("tourNext"), back: t("tourBack"), skip: t("tourSkip"), done: t("tourDone") });
+  SET.toured = true; saveSet();
+}
+$("#btnHelp").onclick = () => { renderHelp(); show("mdHelp"); };
+$("#btnTour").onclick = runTour;
 $$("#uiSw button").forEach(b => b.onclick = () => { SET.ui = b.dataset.ui; saveSet(); applyUi(); });
 function applyUi() {
-  setUi(SET.ui); document.documentElement.lang = SET.ui; applyI18n(document); paintIcons(document);
+  setUi(SET.ui); document.documentElement.lang = SET.ui; applyI18n(document); paintIcons(document); enhanceRanges(document);
   syncLangs(); syncSettings(); renderTpl(); renderRows(); renderCoverPanel(); renderCands(); updPlay(); renderFramePanel();
   if (S.video) { renderTrim(); renderSceneUi(); }
-  $("#helpText").textContent = t("helpText");
+  if (!$("#mdHelp").hidden) renderHelp();
   lastKey = "\u0000"; lastCv = "";
 }
 
@@ -2523,13 +3023,19 @@ function tick() {
     const ck = S.covers.map(c => coverVisible(c, tm) ? 1 : 0).join("") + S.tab + S.sel;
     if (ck !== lastCv) { lastCv = ck; renderCovers(); }
     if (kara.length) {
-      const p = curCue ? (tm - curCue.s) / Math.max(curCue.e - curCue.s, 0.01) : (performance.now() % 2500) / 2500;
-      kara.forEach(k => {
-        const on = p >= k.start;
-        if (on !== k.on) { k.on = on; k.el.style.color = on ? S.style.hlColor : S.style.textColor; }
+      // the word starts at its real spoken time when the caption knows it, else at an estimate from the word lengths
+      const p = curCue ? (tm - curCue.s) / Math.max(curCue.e - curCue.s, 0.01) : (performance.now() % 2500) / 2500, an = S.style.anim;
+      let act = -1; kara.forEach((k, j) => { if (curCue && k.at != null ? tm >= k.at : p >= k.start) act = j; });
+      kara.forEach((k, j) => {
+        const on = j <= act, state = an === "boxhl" ? (j === act ? 2 : 0) : on ? 1 : 0;
+        if (state === k.on) return; k.on = state;
+        if (an === "karaoke") k.el.style.color = on ? S.style.hlColor : S.style.textColor;
+        else if (an === "words") k.el.style.visibility = on ? "visible" : "hidden";
+        else { k.el.classList.toggle("hlbox", state === 2); k.el.style.background = state === 2 ? S.style.hlColor : ""; k.el.style.color = state === 2 ? "#111" : S.style.textColor; }
       });
     }
     if (bgClip.el && !vid.paused) syncBg(false);
+    if (!vid.paused && S.cuts && S.cuts.length) { const to = X.skipTo(tm, S.cuts); if (to != null) seek(to); }
     if (typer && typer.spans.length) {
       const c = typer.cue, n = c.s != null ? typeCount(tm - c.s, c.e - c.s, typer.spans.length) : typer.spans.length;
       typer.spans.forEach((sp, i) => { if (sp) sp.style.visibility = i < n ? "visible" : "hidden"; });
@@ -2615,7 +3121,7 @@ const tlZoomMax = () => Math.max(8, S.video ? S.video.dur / 15 : 8);
 function setTlZoom(z, atX) {
   const box = $("#tlScroll"), tl = $("#tl"), old = tlZ;
   $("#tlZoom").max = tlZoomMax(); $("#tlZoom").step = "any";
-  tlZ = clamp(+z || 1, 1, tlZoomMax()); $("#tlZoom").value = tlZ;
+  tlZ = clamp(+z || 1, 1, tlZoomMax()); $("#tlZoom").value = tlZ; $("#tlZoomV").textContent = Math.round(tlZ * 100) + "%";
   const ref = atX == null ? box.clientWidth / 2 : atX, frac = (box.scrollLeft + ref) / Math.max(1, tl.clientWidth);
   tl.style.width = (tlZ * 100) + "%";
   if (tlZ !== old) { box.scrollLeft = frac * tl.clientWidth - ref; drawWave(); }
@@ -2640,7 +3146,7 @@ $("#tlScroll").addEventListener("wheel", e => {
 
 // Effects: colour filter, strength, camera move, and the animation of the captions (the same choice as in the style panel).
 const FLT_NAMES = { none: "fltNone", bright: "fltBright", vivid: "fltVivid", warm: "fltWarm", cool: "fltCool", bw: "fltBw", film: "fltFilm", fade: "fltFade" };
-const CAP_ANIMS = [["none", "anNone"], ["pop", "anPop"], ["fade", "anFade"], ["slide", "anSlide"], ["bounce", "anBounce"], ["zoom", "anZoom"], ["karaoke", "anKaraoke"], ["type", "anType"]];
+const CAP_ANIMS = [["none", "an2None"], ["pop", "an2Pop"], ["fade", "an2Fade"], ["slide", "an2Slide"], ["bounce", "an2Bounce"], ["zoom", "an2Zoom"], ["karaoke", "an2Kara"], ["words", "an2Words"], ["boxhl", "an2Box"], ["type", "an2Type"]];
 function renderFxPanel() {
   if (!S.video || !S.scene) return;
   const fx = S.scene.fx || Sc.cleanFx(null);
@@ -2653,11 +3159,13 @@ function renderFxPanel() {
   }
   $("#fxAmt").value = fx.amt; $("#fxAmtV").textContent = Math.round(fx.amt * 100) + "%"; $("#fxAmt").disabled = fx.filter === "none";
   $$("#fxKb button").forEach(b => b.classList.toggle("on", b.dataset.kb === fx.kb));
-  const ab = $("#fxAnims"); ab.innerHTML = "";
+}
+function renderAnimTiles() {
+  const ab = $("#fxAnims"); if (!ab || !S.style) return; ab.innerHTML = "";
   for (const [id, key] of CAP_ANIMS) {
     const b = document.createElement("button"); b.className = "tile" + ((S.style.anim || "none") === id ? " on" : ""); b.dataset.anim = id;
-    b.innerHTML = '<span class="sw">Aa</span><span></span>'; b.lastChild.textContent = t(key);
-    b.firstChild.style.background = "var(--field)";
+    // every tile plays its own animation, so the choice is seen, not read
+    b.innerHTML = '<span class="sw anv anv-' + id + '"><span>Ab</span><span>cd</span><span>ef</span></span><span></span>'; b.lastChild.textContent = t(key);
     ab.appendChild(b);
   }
 }
@@ -2668,7 +3176,7 @@ $("#fxAmt").onchange = () => snap();
 $$("#fxKb button").forEach(b => b.onclick = () => { setFx("kb", b.dataset.kb); snap(); });
 $("#fxAnims").onclick = e => {
   const b = e.target.closest("[data-anim]"); if (!b) return;
-  S.style.anim = b.dataset.anim; syncLook(); changed(); snap(); renderFxPanel();
+  S.style.anim = b.dataset.anim; syncLook(); changed(); snap(); renderAnimTiles();
   lastKey = "\u0000"; noAnim = false;                 // show the new animation at once
   if (!capAtHead() && S.segs[0]) seek(num(S.segs[0].s) + 0.01);
 };
@@ -2722,6 +3230,16 @@ for (const el of [$("#bgDrop"), stage]) {
   });
 }
 
+// The video can be hidden: its sound stays, the picture is the background with the texts and captions (for example a lecture poster).
+function toggleHideVideo(on = !(S.scene && S.scene.hideVideo)) {
+  if (!S.video || !S.scene) return;
+  let sc = S.scene;
+  if (on && sc.format === "original") sc = Sc.withFormat(sc, "9:16", S.video.w, S.video.h);
+  setScene({ ...sc, hideVideo: on }); snap(); renderSceneUi();
+  toast(t(on ? "videoHidden" : "videoShown"), 3000);
+}
+$("#hideVid").onchange = e => toggleHideVideo(e.target.checked);
+
 // Right-click menus: the same actions as the buttons, where the mouse already is.
 function ctxMenu(ev, items) {
   ev.preventDefault(); ev.stopPropagation();
@@ -2768,6 +3286,7 @@ const pictureItems = () => [
   { ic: "square", label: "cmBgColor", run: () => { setScene({ ...S.scene, bg: { ...S.scene.bg, type: "color" } }); snap(); switchTab("bg"); } },
   { ic: "trash", label: "cmBgRemove", bad: true, run: () => { setScene({ ...S.scene, bg: { ...S.scene.bg, type: "color", color: "#000000" } }); snap(); } },
   "-",
+  { ic: "film", label: S.scene && S.scene.hideVideo ? "cmShowVideo" : "cmHideVideo", run: () => toggleHideVideo() },
   { ic: "film", label: "cmVideoFit", run: () => { if (S.scene.format !== "original") { $("#bxFit").click(); } } },
   { ic: "film", label: "cmVideoFill", run: () => { if (S.scene.format !== "original") { $("#bxFill").click(); } } },
   { ic: "fx", label: "cmFx", run: () => switchTab("fx") },

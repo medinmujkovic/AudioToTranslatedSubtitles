@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import * as U from "../public/js/features/usage.js";
+const day1 = Date.UTC(2026, 11, 10, 12), day2 = Date.UTC(2026, 11, 11, 1);
+let u = U.addUsage(null, "cloudflare", 90, day1); u = U.addUsage(u, "cloudflare", 30, day1);
+assert.equal(u.cloudflare, 120); assert.equal(u.day, "2026-12-10");
+assert.equal(U.addUsage(u, "groq", 60, day2).cloudflare, undefined, "a new UTC day starts from zero");
+const st = U.engineStatus("cloudflare", u, day1 + 3600e3, day1);
+assert.equal(st.usedMin, 2); assert.equal(st.limitMin, U.CF_MIN_DAY); assert.ok(st.resting > day1);
+assert.equal(U.engineStatus("cloudflare", u, 0, day2).usedMin, 0);
+assert.ok(U.CF_MIN_DAY >= 200 && U.CF_MIN_DAY <= 220);
+console.log("USAGE tests passed");

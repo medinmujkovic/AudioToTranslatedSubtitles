@@ -31,6 +31,8 @@ export function cellRatio(ctx, font) {
 }
 
 // time inside the cue in seconds, cue length in seconds. Returns alpha (0..1), text scale and vertical offset in pixels.
+// animations that work word by word: the said words light up, appear one by one, or the word being said sits in a box
+export const WORD_ANIMS = ["karaoke", "words", "boxhl"];
 export function animState(kind, rel, dur, H) {
   const fad = (i, o) => clamp(Math.min(i > 0 ? rel / i : 1, o > 0 ? (dur - rel) / o : 1), 0, 1);
   const lerp = (a, b, f) => a + (b - a) * clamp(f, 0, 1);
@@ -128,12 +130,12 @@ export function drawCaption(ctx, W, H, cue, t, st, anchor) {
   const zone = captionZone(W, H, st, anchor);
   const cx = zone.cx;                                   // the text block is centred in the zone, so lines of different length stay on the same axis
   const cy = clamp(zone.cy - num(cue.raise) / 100 * H, blockH / 2, H - blockH / 2);
-  const kara = st.anim === "karaoke";
+  const kara = WORD_ANIMS.includes(st.anim);
   const textKind = useBox && (st.anim === "slide" || st.anim === "down") ? "fade" : st.anim;
   const an = animState(textKind, rel, dur, H);
   if (useBox) {
     const bw = Math.min(bw0, W * 0.98);
-    const boxA = kara ? animState("karaoke", rel, dur, H).a : (st.anim !== "none" ? animState("fade", rel, dur, H).a : 1);
+    const boxA = kara ? animState(st.anim === "karaoke" ? "karaoke" : "fade", rel, dur, H).a : (st.anim !== "none" ? animState("fade", rel, dur, H).a : 1);
     ctx.globalAlpha = clamp(boxA, 0, 1) * clamp(num(st.boxOpacity, 0.7), 0, 1);
     ctx.fillStyle = st.boxColor || "#000000";
     roundRect(ctx, cx - bw / 2, cy - bh / 2, bw, bh, RAD * fs);
@@ -142,7 +144,11 @@ export function drawCaption(ctx, W, H, cue, t, st, anchor) {
   ctx.globalAlpha = an.a;
   ctx.translate(cx, cy + an.dy); ctx.scale(an.sc, an.sc);
   const top = -textH / 2, o = Math.max(0, num(st.outline)) * k, sh = Math.max(0, num(st.shadow)) * k;
-  const starts = kara ? karaokeStarts(lines) : null;
+  // when a word starts: the real time of the spoken word (cue.wt, absolute seconds) or an estimate from the word lengths
+  const starts = kara ? karaokeStarts(lines) : null, wt = kara && Array.isArray(cue.wt) && cue.wt.length === lines.join(" ").split(/\s+/).filter(Boolean).length ? cue.wt : null;
+  const started = j => (wt ? t >= wt[j] : p >= starts[j]);
+  let active = -1;
+  if (kara) { const nW = lines.join(" ").split(/\s+/).filter(Boolean).length; for (let j = 0; j < nW; j++) if (started(j)) active = j; }
   const typed = st.anim === "type" ? typedLines(lines, typeCount(rel, dur, lines.join(" ").length)) : null;
   const p = dur > 0 ? rel / dur : 0;
   const firstWord = []; let cnt = 0;
@@ -156,9 +162,16 @@ export function drawCaption(ctx, W, H, cue, t, st, anchor) {
       const words = ln.split(/\s+/).filter(Boolean), sp = ctx.measureText(" ").width;
       let x = x0;
       words.forEach((w, j) => {
+        const J = firstWord[i] + j, on = started(J), ww = ctx.measureText(w).width;
+        if (st.anim === "words" && !on) { x += ww + sp; return; }          // a word shows only once it is said
+        if (st.anim === "boxhl" && J === active && mode === "fill") {      // the word being said sits in a box of the highlight colour
+          const pad = fs * 0.12;
+          ctx.save(); ctx.fillStyle = st.hlColor || "#FFE600"; roundRect(ctx, x - pad, base - asc - pad * 0.4, ww + 2 * pad, fs + pad * 0.8, fs * 0.18); ctx.fill(); ctx.restore();
+          ctx.fillStyle = "#111111"; ctx.fillText(w, x, base); x += ww + sp; return;
+        }
         if (mode === "stroke") ctx.strokeText(w, x, base);
-        else { ctx.fillStyle = p >= starts[firstWord[i] + j] ? (st.hlColor || "#FFE600") : st.textColor; ctx.fillText(w, x, base); }
-        x += ctx.measureText(w).width + sp;
+        else { ctx.fillStyle = st.anim === "karaoke" && on ? (st.hlColor || "#FFE600") : st.textColor; ctx.fillText(w, x, base); }
+        x += ww + sp;
       });
     };
     if (sh > 0) {
@@ -282,6 +295,11 @@ function drawSceneFrame(ctx, W, H, video, t, state) {
   ctx.save(); ctx.filter = "none"; ctx.globalAlpha = 1;
   drawBackground(ctx, W, H, sc.bg, video, vw, vh, hasPic, state.imgs, state.bgVideo);
   const r = boxRect(sc, W, H), cr = cropRect(sc, W, H, src.w || vw, src.h || vh);
+  if (sc.hideVideo) {             // the video is hidden, only its sound is used
+    ctx.restore();
+    for (const l of sc.texts || []) drawTextLayer(ctx, W, H, l, t);
+    return r;
+  }
   // the picture of the video, cropped, goes on its own canvas first: cover-ups (also the blurred ones) then work on what the box shows
   const a = mk("boxA", r.w, r.h), ax = a.getContext("2d");
   ax.fillStyle = "#000"; ax.fillRect(0, 0, r.w, r.h);

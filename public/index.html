@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="css/styles.css"></head>
 <body>
 <header>
-  <div class="brand"><span class="logo" data-ic="cc" data-ic-size="17"></span>Subtitle Studio <span class="mu small ver">v22, 10.12.</span></div>
+  <div class="brand"><span class="logo" data-ic="cc" data-ic-size="17"></span>Subtitle Studio</div>
   <div class="fname" id="fileName"></div>
   <ol id="steps" aria-label="Steps">
     <li data-step="1"><button class="stepb" id="stepOpen"><span class="sn">1</span><b data-i="step1"></b></button></li>
@@ -16,10 +16,10 @@
   <button class="ib" id="btnUndo" hidden data-ic="undo" data-ia="undoIc" disabled></button>
   <button class="ib" id="btnRedo" hidden data-ic="redo" data-ia="redoIc" disabled></button>
   <span class="hsep"></span>
-  <button class="ib" id="btnOpen" data-ic="open" data-ia="openVideo"></button>
-  <button class="ib" id="btnSetup" data-ic="rocket" data-ia="setup"></button>
-  <button class="ib" id="btnHelp" data-ic="help" data-ia="guide"></button>
-  <button class="ib" id="btnSettings" data-ic="gear" data-ia="settings"></button>
+  <button class="ib lab" id="btnOpen" data-ic="open" data-ia="openVideo"><span data-i="hdrOpen"></span></button>
+  <button class="ib lab" id="btnSetup" data-ic="rocket" data-ia="setupTip"><span data-i="setup"></span></button>
+  <button class="ib lab" id="btnHelp" data-ic="help" data-ia="guideTip"><span data-i="hdrHelp"></span></button>
+  <button class="ib lab" id="btnSettings" data-ic="gear" data-ia="settings"><span data-i="settings"></span></button>
   <button class="btn primary" id="btnExport" disabled hidden data-ic="export"><span data-i="exportBtn"></span></button>
 </header>
 
@@ -34,8 +34,14 @@
   </div>
   <div class="engcard" id="homeEng"></div>
   <div class="mu small trust" data-i="trust"></div>
+  <div class="limits" id="homeLimits"></div>
   <div class="mu small trust" id="homeInfo"></div>
   <input type="file" id="fileIn" accept="video/*,audio/*" hidden>
+  <section class="projects" id="projBox">
+    <div class="projhead"><h2 data-i="projTitle"></h2><span class="spacer"></span><button class="btn sm" id="projImport" data-ic="upload"><span data-i="projImport"></span></button><input type="file" id="projFileIn" accept=".json,application/json" hidden></div>
+    <div class="projgrid" id="projGrid"></div>
+    <p class="mu small" id="projEmpty" data-i="projEmpty"></p>
+  </section>
 </section>
 
 <section id="chooseView" hidden>
@@ -90,6 +96,7 @@
       <div class="cstripwrap" id="cstripWrap" hidden><div class="mu small" data-i="stripNote"></div><div class="cstrip" id="cstrip"></div></div>
       <div id="candEmpty" class="mu" data-i="noSuggestions"></div>
       <div id="cands"></div>
+      <div class="batchbar" id="batchBar" hidden><span id="batchN"></span><button class="btn sm" id="batchAll" data-i="batchAll"></button><span class="spacer"></span><button class="btn primary" id="batchGo" data-ic="files"><span data-i="batchGo"></span></button></div>
     </div>
   </div>
 </section>
@@ -97,8 +104,7 @@
 <section id="editor" hidden>
   <nav class="rail tabs" id="rail" aria-label="Panels">
     <button data-tab="lines" class="on" data-ic="cc" data-ic-size="20"><span data-i="tabCaptions"></span></button>
-    <button data-tab="look" data-ic="style" data-ic-size="20"><span data-i="tabStyle"></span></button>
-    <button data-tab="text" data-ic="text" data-ic-size="20"><span data-i="tabText"></span></button>
+    <button data-tab="text" data-ic="text" data-ic-size="20"><span data-i="tabTitles"></span></button>
     <button data-tab="frame" data-ic="film" data-ic-size="20"><span data-i="tabVideo"></span></button>
     <button data-tab="fx" data-ic="fx" data-ic-size="20"><span data-i="tabFx"></span></button>
     <button data-tab="bg" data-ic="image" data-ic-size="20"><span data-i="tabBg"></span></button>
@@ -136,7 +142,7 @@
             <div class="sb sbb"><span data-i="sfBottom"></span></div>
           </div>
           <div id="subWrap"><div id="sub" data-it="subHint"></div><div id="subFx"><i data-c="nw"></i><i data-c="ne"></i><i data-c="se"></i><i data-c="sw"></i></div></div>
-          <div id="subGuide" hidden></div>
+          <div id="subGuide" hidden></div><div id="subGuideH" hidden></div>
           <div id="drawBox" hidden></div>
         </div>
       </div>
@@ -155,38 +161,38 @@
       <button class="ib" id="btnSplit" data-ic="split" data-ia="splitTip"></button>
       <button class="ib" id="btnDelSel" data-ic="trash" data-ia="delTip"></button>
       <button class="ib" id="btnDup" data-ic="copy" data-ia="dupTip"></button>
-      <button class="ib on" id="btnSnap" data-ic="magnet" data-ia="snapTip" aria-pressed="true"></button>
+      <button class="ib lab on" id="btnSnap" data-ic="magnet" data-ia="snapTip" aria-pressed="true"><span data-i="snapLbl"></span></button>
       <span class="vsep"></span>
       <button class="ib" id="btnIn" data-ic="in" data-ia="trimIn"></button>
       <button class="ib" id="btnOut" data-ic="out" data-ia="trimOut"></button>
       <button class="ib" id="btnTrimReset" data-ic="reset" data-ia="trimReset"></button>
       <span class="mu small" id="trimInfo"></span>
       <span class="spacer"></span>
-      <span class="tlzoom"><button class="ib sm" id="tlZoomOut" data-ic="zoomout" data-ia="zoomOut"></button><input type="range" id="tlZoom" min="1" max="8" step="0.25" value="1" aria-label="Zoom"><button class="ib sm" id="tlZoomIn" data-ic="zoomin" data-ia="zoomIn"></button></span>
+      <span class="tlzoom"><button class="ib sm" id="tlZoomOut" data-ic="zoomout" data-ia="zoomOut"></button><input data-nf="0" hidden type="range" id="tlZoom" min="1" max="8" step="0.25" value="1" aria-label="Zoom"><span class="zv" id="tlZoomV">100%</span><button class="ib sm" id="tlZoomIn" data-ic="zoomin" data-ia="zoomIn"></button></span>
     </div>
     <div class="tlwrap">
       <div class="tllabels"><div class="lr"></div><div class="lw" data-i="tlWave"></div><div class="lc" data-i="tlCaps"></div><div class="lv" data-i="tlCovers"></div><div class="lt" data-i="tlTexts"></div></div>
-      <div class="tlscroll" id="tlScroll"><div id="tl"><canvas id="wave"></canvas><div id="trimL" class="trimsh" hidden></div><div id="trimR" class="trimsh" hidden></div><div id="ruler"></div><div id="tlBlocks"></div><div id="trimFrame" hidden></div><i id="hIn" class="thandle" data-it="hInTip"></i><i id="hOut" class="thandle" data-it="hOutTip"></i><div id="tlHead"></div><div id="tlTip" hidden></div></div></div>
+      <div class="tlscroll" id="tlScroll"><div id="tl"><canvas id="wave"></canvas><div id="trimL" class="trimsh" hidden></div><div id="trimR" class="trimsh" hidden></div><div id="ruler"></div><div id="tlBlocks"></div><div id="trimFrame" hidden></div><i id="hIn" class="thandle" data-it="hInTip"></i><i id="hOut" class="thandle" data-it="hOutTip"></i><div id="cutsLayer"></div><div id="cutSel" hidden><span class="cutbar"><b id="cutSelLen"></b><button class="cutgo" id="cutGo" data-ic="cut" data-ic-size="14"><span data-i="cutGo"></span></button><button class="cutno" id="cutCancel" data-ic="zoomout" data-ic-size="12" data-ia="cancel"></button></span></div><div id="tlHead"></div><div id="tlTip" hidden></div></div></div>
     </div>
     <div class="mu small" id="tlHint" data-i="tlHint"></div>
   </div>
 
   <div class="right">
+    <div class="capseg tabs" id="capSeg"><button data-tab="lines" class="on" data-ic="list"><span data-i="segList"></span></button><button data-tab="look" data-ic="palette"><span data-i="segLook"></span></button></div>
     <div class="panel" id="p-frame" hidden>
       <div class="phead"><h2 data-i="tabVideo"></h2><p data-i="videoDesc"></p></div>
+      <label class="chk hidevid"><input type="checkbox" id="hideVid"> <span><b data-i="hideVidL"></b><br><span class="mu small" data-i="hideVidD"></span></span></label>
       <details class="acc" open data-acc="format"><summary><i class="dot dv"></i><span data-i="accFormat"></span><em id="accFormatV"></em></summary>
         <div class="accb">
-          <div class="seg wrapseg" id="fmtSeg">
-            <button data-f="original" data-i="fmOriginal"></button><button data-f="9:16">9:16</button><button data-f="1:1">1:1</button><button data-f="4:5">4:5</button><button data-f="16:9">16:9</button>
-          </div>
+          <div class="fmtcards" id="fmtSeg"><button data-f="original"><i class="ar" style="--ar:16/9"></i><span data-i="fmOriginal"></span></button><button data-f="9:16"><i class="ar" style="--ar:9/16"></i><span>9:16</span><em data-i="fmTag916"></em></button><button data-f="1:1"><i class="ar" style="--ar:1/1"></i><span>1:1</span><em data-i="fmTag11"></em></button><button data-f="4:5"><i class="ar" style="--ar:4/5"></i><span>4:5</span><em data-i="fmTag45"></em></button><button data-f="16:9"><i class="ar" style="--ar:16/9"></i><span>16:9</span><em data-i="fmTag169"></em></button></div>
           <div class="mu small" id="fmtHint"></div>
         </div></details>
 
-      <details class="acc" data-acc="box"><summary><i class="dot dv"></i><span data-i="accBox"></span></summary>
+      <details class="acc" open data-acc="box"><summary><i class="dot dv"></i><span data-i="accBox"></span></summary>
         <div class="accb">
           <div class="mu small grp" data-i="boxHint"></div>
-          <div class="seg grp"><button id="bxFit" data-i="bxFit"></button><button id="bxFill" data-i="bxFill"></button></div>
-          <div class="seg grp"><button id="bxTop" data-i="bxTop"></button><button id="bxMid" data-i="bxMid"></button><button id="bxBot" data-i="bxBot"></button></div>
+          <div class="pics grp"><button id="bxFit" class="pic"><i class="pg pg-fit"><b></b></i><span data-i="bxFit"></span></button><button id="bxFill" class="pic"><i class="pg pg-fill"><b></b></i><span data-i="bxFill"></span></button></div>
+          <div class="pics grp"><button id="bxTop" class="pic"><i class="pg pg-top"><b></b></i><span data-i="bxTop"></span></button><button id="bxMid" class="pic"><i class="pg pg-mid"><b></b></i><span data-i="bxMid"></span></button><button id="bxBot" class="pic"><i class="pg pg-bot"><b></b></i><span data-i="bxBot"></span></button></div>
           <div class="grp"><label><span data-i="bxZoom"></span> <b id="bxZoomV"></b></label><input type="range" id="bxZoom" min="1" max="4" step="0.05"></div>
           <div class="grp"><label><span data-i="bxPanX"></span></label><input type="range" id="bxPx" min="-1" max="1" step="0.02"></div>
           <div class="grp"><label><span data-i="bxPanY"></span></label><input type="range" id="bxPy" min="-1" max="1" step="0.02"></div>
@@ -197,7 +203,7 @@
         <div class="accb">
           <div class="mu small grp" data-i="sceneTplD"></div>
           <div id="scList" class="chips"></div>
-          <button class="mini" id="scSave" data-i="scSave"></button>
+          <button class="act" id="scSave" data-ic="check"><span data-i="scSave"></span></button>
           <label class="chk grp" style="margin-top:10px"><input type="checkbox" id="scKeep"> <span data-i="scKeep"></span></label>
         </div></details>
     </div>
@@ -208,7 +214,7 @@
         <div class="accb">
           <div class="mu small grp" data-i="textsHint"></div>
           <div id="txList" class="chips"></div>
-          <button class="mini" id="txAdd" data-i="txAdd"></button>
+          <button class="act" id="txAdd" data-ic="plus"><span data-i="txAdd"></span></button>
           <div id="txProps" class="grp" hidden>
             <div class="grp"><label data-i="txText"></label><textarea id="txText" rows="2" maxlength="300"></textarea></div>
             <div class="two grp"><div><label data-i="font"></label><input type="text" id="txFont" list="fontList"></div><div><label><span data-i="textSize"></span> <b id="txSizeV"></b></label><input type="range" id="txSize" min="1" max="12" step="0.1"></div></div>
@@ -219,7 +225,7 @@
             <div class="grp"><label data-i="animation"></label><select id="txAnim"><option value="none" data-i="anNone"></option><option value="fade" data-i="anFade"></option><option value="pop" data-i="anPop"></option><option value="bounce" data-i="anBounce"></option><option value="zoom" data-i="anZoom"></option><option value="slide" data-i="anSlide"></option><option value="down" data-i="anDown"></option><option value="type" data-i="anType"></option></select><div class="mu small" data-i="anHint"></div></div>
             <div class="grp"><label class="chk"><input type="checkbox" id="txWhole"> <span data-i="wholeVideo"></span></label></div>
             <div class="two grp" id="txTimeW"><div><label data-i="fromS"></label><input type="number" id="txFrom" step="any" min="0"><button class="mini" id="txFromNow" style="margin-top:4px" data-i="usePlayhead"></button></div><div><label data-i="toS"></label><input type="number" id="txTo" step="any" min="0"><button class="mini" id="txToNow" style="margin-top:4px" data-i="usePlayhead"></button></div></div>
-            <button class="mini bad" id="txDel" data-i="txDel"></button>
+            <button class="act bad bad" id="txDel" data-ic="trash"><span data-i="txDel"></span></button>
           </div>
         </div></details>
     </div>
@@ -233,7 +239,7 @@
           <div class="seg wrapseg" id="bgSeg"><button data-b="color" data-i="bgColor"></button><button data-b="image" data-i="bgImage"></button><button data-b="video" data-i="bgVideo"></button><button data-b="clip" data-i="bgVideoClip"></button></div>
           <div class="grp mu small" id="bgClipW" hidden></div>
           <div class="grp" id="bgColorW"><label data-i="color"></label><input type="color" id="bgCol"></div>
-          <div class="grp" id="bgImgW"><button class="mini" id="bgPick" data-i="choosePic"></button> <span class="mu small" id="bgImgName"></span></div>
+          <div class="grp" id="bgImgW"><button class="act" id="bgPick" data-ic="image"><span data-i="choosePic"></span></button> <span class="mu small" id="bgImgName"></span></div>
           <div class="grp" id="bgBlurW"><label><span data-i="bgBlur"></span> <b id="bgBlurV"></b></label><input type="range" id="bgBlur" min="0" max="100" step="1"></div>
           <div class="grp" id="bgDimW"><label><span data-i="bgDim"></span> <b id="bgDimV"></b></label><input type="range" id="bgDim" min="0" max="0.9" step="0.05"></div>
         </div></details>
@@ -246,55 +252,62 @@
         <div class="grp"><label><span data-i="fxStrengthL"></span> <b id="fxAmtV"></b></label><input type="range" id="fxAmt" min="0" max="1" step="0.05"></div></div>
       <div class="sec"><h3 data-i="fxMove"></h3><p data-i="fxMoveD"></p>
         <div class="seg" id="fxKb"><button data-kb="none" data-i="kbNone"></button><button data-kb="in" data-i="kbIn"></button><button data-kb="out" data-i="kbOut"></button></div></div>
-      <div class="sec"><h3 data-i="fxCapAnim"></h3><p data-i="fxCapAnimD"></p>
-        <div class="tiles" id="fxAnims"></div></div>
+
     </div>
 
     <div class="panel" id="p-lines">
       <div class="phead"><h2 data-i="tabCaptions"></h2><p data-i="capsDesc"></p></div>
+      <div class="langbar" id="langBar"><span class="mu small" data-i="langOnVideo"></span><div class="langchips" id="langChips"></div><select id="langAdd" aria-label="+"></select></div>
       <div id="trNote" class="note" hidden></div>
       <div id="rowsEmpty" class="note" hidden>
         <div style="margin-bottom:8px" data-i="noCaptions"></div>
-        <button class="btn primary" id="btnGo" data-i="transcribeTranslate"></button>
+        <button class="act primary" id="btnGo" data-ic="zap"><span data-i="transcribeTranslate"></span></button>
         <div class="mu small" style="margin-top:6px" data-i="onlyThisClip"></div>
       </div>
       <div class="grp" style="display:flex;gap:6px;flex-wrap:wrap">
-        <button class="mini" id="btnAdd" data-i="addCaption"></button>
-        <button class="mini" id="btnListen" data-i="retranscribe"></button>
-        <button class="mini" id="btnTrAll" data-i="retranslate"></button>
-        <button class="mini" id="btnRestoreSrc" data-i="restoreSrc" hidden></button>
+        <button class="act" id="btnAdd" data-ic="plus"><span data-i="addCaption"></span></button>
+        <button class="act" id="btnListen" data-ic="mic"><span data-i="retranscribe"></span></button>
+        <button class="act" id="btnTrAll" data-ic="globe"><span data-i="retranslate"></span></button>
+        <button class="act" id="btnRestoreSrc" data-ic="reset" hidden><span data-i="restoreSrc"></span></button>
       </div>
       <div class="grp syncgrp" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
         <span class="mu small" data-i="syncLbl"></span>
-        <button class="mini" id="btnSync" data-i="syncAuto" data-it="syncTip"></button>
-        <button class="mini" id="btnNudgeM" data-i="nudgeM"></button>
-        <button class="mini" id="btnNudgeP" data-i="nudgeP"></button>
+        <button class="act" id="btnSync" data-ic="align" data-it="syncTip"><span data-i="syncAuto"></span></button>
+        <button class="act" id="btnNudgeM" data-ic="left"><span data-i="nudgeM"></span></button>
+        <button class="act" id="btnNudgeP" data-ic="right"><span data-i="nudgeP"></span></button>
       </div>
       <div class="findbar">
         <input type="text" id="fFind" data-iph="findPh" autocomplete="off">
         <input type="text" id="fRepl" data-iph="replPh" autocomplete="off">
-        <button class="mini" id="btnRepl" data-i="replAll"></button>
+        <button class="act" id="btnRepl" data-ic="swap"><span data-i="replAll"></span></button>
         <span class="mu small" id="fCount"></span>
       </div>
       <div class="filters">
-        <button class="chip on" id="fAll"></button><button class="chip" id="fWarn"></button><span class="sp"></span><button class="mini" id="btnFix" data-i="fixWarn"></button>
+        <button class="chip on" id="fAll"></button><button class="chip" id="fWarn"></button><span class="sp"></span><button class="act" id="btnFix" data-ic="wand"><span data-i="fixWarn"></span></button>
       </div>
       <div class="mu small grp" data-i="wrongLang"></div>
       <div id="rows"></div>
       <details class="grp">
         <summary data-i="claudeTitle"></summary>
         <div class="mu small grp" data-i="claudeDesc"></div>
-        <button class="mini" id="btnCopy" data-i="copyForClaude"></button>
+        <button class="act" id="btnCopy" data-ic="copy"><span data-i="copyForClaude"></span></button>
         <textarea id="pasteBox" rows="6" data-iph="pastePh" style="width:100%;margin-top:8px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px"></textarea>
-        <button class="mini" id="btnPaste" style="margin-top:6px" data-i="applyPasted"></button>
+        <button class="act" id="btnPaste" style="margin-top:6px" data-ic="check"><span data-i="applyPasted"></span></button>
       </details>
     </div>
 
     <div class="panel" id="p-look" hidden>
       <div class="phead"><h2 data-i="tabStyle"></h2><p data-i="styleDesc"></p></div>
+      <div class="sec"><h3 data-i="fxCapAnim"></h3><p data-i="fxCapAnimD"></p>
+        <div class="tiles" id="fxAnims"></div>
+        <div hidden><select id="lkAnim">
+          <option value="none" data-i="anNone"></option><option value="fade" data-i="anFade"></option><option value="pop" data-i="anPop"></option>
+          <option value="bounce" data-i="anBounce"></option><option value="zoom" data-i="anZoom"></option>
+          <option value="slide" data-i="anSlide"></option><option value="down" data-i="anDown"></option>
+          <option value="karaoke" data-i="anKaraoke"></option><option value="words" data-i="anWords"></option><option value="boxhl" data-i="anBox"></option><option value="type" data-i="anType"></option></select></div></div>
       <div class="sec"><h3 data-i="templates"></h3><p data-i="templatesD"></p>
         <div id="tplList" class="chips"></div>
-        <button class="mini" id="btnSaveTpl" data-i="saveTpl"></button></div>
+        <button class="act" id="btnSaveTpl" data-ic="check"><span data-i="saveTpl"></span></button></div>
       <div class="sec"><h3 data-i="text"></h3><p data-i="textD"></p>
         <div class="grp"><label data-i="font"></label><input type="text" id="lkFont" list="fontList"><datalist id="fontList"></datalist></div>
         <div class="grp"><label><span data-i="textSize"></span> <b id="lkSizeV"></b></label><input type="range" id="lkSize" min="2" max="7" step="0.1"></div>
@@ -313,13 +326,8 @@
         <div class="note" id="lockNote" hidden><span data-i="lockedIn"></span> <b id="lockName"></b>. <button class="mini" id="btnUnlock" data-i="unlock"></button></div>
         <div class="grp"><label><span data-i="distBottom"></span> <b id="lkBottomV"></b></label><input type="range" id="lkBottom" min="2" max="70" step="1">
           <div class="mu small" data-i="distBottomD"></div>
-          <button class="mini" id="btnCapCenter" data-i="capCenter"></button></div></div>
-      <div class="sec"><h3 data-i="animation"></h3><p data-i="animationD"></p>
-        <div class="grp"><select id="lkAnim">
-          <option value="none" data-i="anNone"></option><option value="fade" data-i="anFade"></option><option value="pop" data-i="anPop"></option>
-          <option value="bounce" data-i="anBounce"></option><option value="zoom" data-i="anZoom"></option>
-          <option value="slide" data-i="anSlide"></option><option value="down" data-i="anDown"></option>
-          <option value="karaoke" data-i="anKaraoke"></option><option value="type" data-i="anType"></option></select></div></div>
+          <button class="act" id="btnCapCenter" data-ic="center"><span data-i="capCenter"></span></button></div></div>
+
     </div>
 
     <div class="panel" id="p-hide" hidden>
@@ -340,17 +348,22 @@
           <div id="cpTime" class="grp"><div class="two">
             <div><label data-i="fromS"></label><input type="number" id="cpFrom" step="any"><button class="mini" id="cpFromNow" style="margin-top:4px" data-i="usePlayhead"></button></div>
             <div><label data-i="toS"></label><input type="number" id="cpTo" step="any"><button class="mini" id="cpToNow" style="margin-top:4px" data-i="usePlayhead"></button></div></div></div>
-          <button class="mini" id="cpDel" style="color:var(--bad)" data-i="delArea"></button>
+          <button class="act bad" id="cpDel" style="color:var(--bad)" data-ic="trash"><span data-i="delArea"></span></button>
         </div>
-        <button class="mini" id="cvClear" style="margin-top:6px" data-i="removeAll"></button></div>
+        <button class="act bad" id="cvClear" style="margin-top:6px" data-ic="trash"><span data-i="removeAll"></span></button></div>
     </div>
     <div class="statusbar"><span data-i="shortcuts"></span><span class="sp"></span><span id="savedAt"></span></div>
   </div>
 </section>
 
-<div class="overlay" id="mdBusy" hidden><div class="card">
+<div class="overlay" id="mdBusy" hidden><div class="card busycard">
+  <div class="ring" id="busyRing"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19" class="rbg"/><circle cx="22" cy="22" r="19" class="rfg" id="busyArc"/></svg><b id="busyPct"></b></div>
   <h2 id="busyText"></h2>
   <div class="bar"><div id="busyBar"></div></div>
+  <div class="busytimes"><span id="busyEl"></span><span id="busyEta"></span></div>
+  <div class="mu small" id="busyHint"></div>
+  <div class="actions"><button class="btn" id="btnCancel" data-i="cancel"></button></div>
+</div></div>
   <div class="mu small" id="busyPct"></div>
   <div class="mu small" id="busyHint"></div>
   <div class="actions"><button class="btn" id="btnCancel" data-i="cancel"></button></div>
@@ -409,7 +422,7 @@
       </div>
     </div>
   </div>
-  <div class="actions"><button class="btn primary" data-close="mdSettings" data-i="done"></button></div>
+  <div class="actions"><span class="mu small ver" id="verLbl">Subtitle Studio 2.5 · 10. 12. 2026.</span><span class="spacer"></span><button class="btn primary" data-close="mdSettings" data-i="done"></button></div>
 </div></div>
 
 <div class="overlay" id="mdSetup" hidden><div class="card setupcard">
@@ -430,19 +443,35 @@
   <div class="actions"><button class="btn" id="suSkip" data-i="setupSkip"></button><button class="btn primary" id="suDone" data-i="done"></button></div>
 </div></div>
 
-<div class="overlay" id="mdExport" hidden><div class="card">
-  <h2 data-i="export"></h2>
+<div class="overlay" id="mdExport" hidden><div class="card excard">
+  <div class="exhead"><span class="askic" data-ic="export" data-ic-size="20"></span><div><h2 data-i="export"></h2><span class="mu small" id="exSummary"></span></div></div>
   <div id="exOptions">
-    <div class="note" id="exScene"></div>
-    <div class="grp"><label data-i="exCaps"></label><select id="exCaps"><option value="with" data-i="exCapsWith"></option><option value="without" data-i="exCapsWithout"></option></select></div>
-    <div class="grp"><label data-i="size"></label><select id="exSize"><option value="original" data-i="sizeOrig"></option><option value="720" selected>720p</option><option value="480">480p</option></select></div>
-    <div class="grp"><label data-i="exQuality"></label><select id="exSpeed"><option value="normal" data-i="exQNormal"></option><option value="high" data-i="exQHigh"></option></select></div>
-    <div class="note" data-i="exNote"></div>
-    <div class="actions"><button class="btn" id="btnSrt" data-i="dlSrt"></button><button class="btn" data-close="mdExport" data-i="close"></button><button class="btn primary" id="doExport" data-i="makeVideo"></button></div>
+    <div class="exgrid">
+      <div class="expv"><div class="exthumb"><img id="exThumb" alt=""></div><div class="note" id="exScene"></div></div>
+      <div class="exopts">
+        <h3 data-i="exWhat"></h3>
+        <div class="excards" id="exWhat">
+          <button data-v="with" data-ic="cc" data-ic-size="22"><b data-i="exW1"></b><span data-i="exW1d"></span></button>
+          <button data-v="without" data-ic="film" data-ic-size="22"><b data-i="exW2"></b><span data-i="exW2d"></span></button>
+          <button data-v="audio" data-ic="music" data-ic-size="22"><b data-i="exW3"></b><span data-i="exW3d"></span></button>
+          <button data-v="srt" data-ic="list" data-ic-size="22"><b data-i="exW4"></b><span data-i="exW4d"></span></button>
+        </div>
+        <div id="exVidOpts">
+          <h3 data-i="size"></h3>
+          <div class="seg3" id="exSz"><button data-v="480"><b>480p</b><em data-i="exFast"></em></button><button data-v="720"><b>720p</b><em data-i="exGood"></em></button><button data-v="original"><b>1080p</b><em data-i="exBest"></em></button></div>
+          <h3 data-i="exQuality"></h3>
+          <div class="seg3" id="exQ"><button data-v="normal"><b data-i="exQNormal"></b></button><button data-v="high"><b data-i="exQHigh"></b></button></div>
+        </div>
+        <p class="exest" id="exEst"></p>
+        <div hidden><select id="exCaps"><option value="with" data-i="exCapsWith"></option><option value="without" data-i="exCapsWithout"></option><option value="audio">audio</option><option value="srt">srt</option></select><select id="exSize"><option value="original" data-i="sizeOrig"></option><option value="720" selected>720p</option><option value="480">480p</option></select><select id="exSpeed"><option value="normal" data-i="exQNormal"></option><option value="high" data-i="exQHigh"></option></select></div>
+      </div>
+    </div>
+    <div class="actions"><button class="act" id="btnSrt" data-ic="list"><span data-i="dlSrt"></span></button><button class="act" id="btnProj" data-ic="files"><span data-i="exProj"></span></button><span class="spacer"></span><button class="btn" data-close="mdExport" data-i="close"></button><button class="btn primary" id="doExport" data-ic="export"><span data-i="makeVideo"></span></button></div>
   </div>
   <div id="exResult" hidden>
-    <div class="grp"><span data-i="exDone"></span><br><span class="mu small" id="exPath"></span></div>
-    <div class="actions"><button class="btn" data-close="mdExport" data-i="close"></button><a class="btn primary dl" id="exLink" download data-i="dlVideo"></a></div>
+    <div class="exdone"><span class="okic" data-ic="check" data-ic-size="26"></span><div><b data-i="exDone"></b><br><span class="mu small" id="exPath"></span></div></div>
+    <video id="exPlay" controls playsinline hidden></video>
+    <div class="actions"><button class="btn" data-close="mdExport" data-i="close"></button><a class="btn primary dl" id="exLink" download data-ic="export"><span data-i="dlVideo"></span></a></div>
   </div>
 </div></div>
 
@@ -457,10 +486,19 @@
   <div class="actions"><button class="btn primary" data-close="mdClip" data-i="close"></button></div>
 </div></div>
 
-<div class="overlay" id="mdHelp" hidden><div class="card" style="width:min(640px,94vw)">
-  <h2 data-i="guide"></h2>
-  <pre id="helpText" style="white-space:pre-wrap;font:inherit;margin:0"></pre>
-  <div class="actions"><button class="btn primary" data-close="mdHelp" data-i="close"></button></div>
+<div class="overlay" id="mdHelp" hidden><div class="card helpcard" style="width:min(760px,94vw)">
+  <div class="helphead"><h2 data-i="guide"></h2><button class="btn primary" id="btnTour" data-ic="play"><span data-i="tourGo"></span></button></div>
+  <p class="mu small" data-i="helpLead"></p>
+  <div class="helpgrid" id="helpGrid"></div>
+  <details class="keys"><summary data-i="keysTitle"></summary><div id="keysList"></div></details>
+  <div class="actions"><button class="btn" data-close="mdHelp" data-i="close"></button></div>
+</div></div>
+
+<div class="overlay" id="mdBatch" hidden><div class="card" style="width:min(560px,94vw)">
+  <h2 data-i="batchDoneT"></h2>
+  <p class="mu small" id="batchSum"></p>
+  <div class="batchlist" id="batchList"></div>
+  <div class="actions"><button class="btn" data-close="mdBatch" data-i="close"></button><button class="btn primary" id="batchDlAll" data-ic="export"><span data-i="batchDlAll"></span></button></div>
 </div></div>
 
 <div id="toast"></div>

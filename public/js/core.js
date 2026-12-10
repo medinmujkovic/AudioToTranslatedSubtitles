@@ -416,11 +416,19 @@ export function buildCues(segs, wrap, { maxLines = 2, forExport = false } = {}) 
     let from = 0;
     for (const c of [...cuts, toks.length]) { pages.push(toks.slice(from, c).join(sep)); from = c; }
     const wts = pages.map(p => Math.max(p.length, 16)), tot = wts.reduce((a, b) => a + b, 0);
-    let t = s;
+    // the real times of the spoken words (g.w) are used only when the caption shows exactly the spoken words
+    const srcToks = spaced ? String(g.src || "").trim().split(/\s+/).filter(Boolean) : [];
+    const real = spaced && Array.isArray(g.w) && g.w.length === toks.length && srcToks.length === toks.length && srcToks.every((w, i) => w === toks[i]) &&
+      g.w.every(x => num(x[0]) >= s - 0.3 && num(x[0]) <= e + 0.3) ? g.w : null;      // a caption moved by hand no longer matches its words: estimate
+    let t = s, wi = 0;
     pages.forEach((p, k) => {
-      const d = dur * wts[k] / tot, pl = wrap(p);
-      cues.push({ s: t, e: t + d, lines: pl.length ? pl : [""], raise: num(g.raise), ghost, last: k === pages.length - 1 });
-      t += d;
+      const nT = (spaced ? p.split(/\s+/).filter(Boolean) : Array.from(p)).length;
+      let d = dur * wts[k] / tot;
+      if (real && k < pages.length - 1 && real[wi + nT]) d = Math.max(0.3, num(real[wi + nT][0]) - t);   // the next page starts with its first word
+      const pl = wrap(p), cue = { s: t, e: t + d, lines: pl.length ? pl : [""], raise: num(g.raise), ghost, last: k === pages.length - 1 };
+      if (real) cue.wt = real.slice(wi, wi + nT).map(x => num(x[0]));
+      cues.push(cue);
+      t += d; wi += nT;
     });
   }
   // hold the end of each caption for a moment, as long as the next caption has not started

@@ -123,7 +123,7 @@ export function defaultScene(format = "original", srcW = 1920, srcH = 1080) {
     v: 1, format,
     bg: { type: "color", color: "#0b0e14", img: "", blur: 60, dim: 0.35, clip: "" },
     box: fitBox("contain", ar, srcW / srcH), zoom: 1, px: 0, py: 0, radius: 0,
-    texts: [], fx: { filter: "none", amt: 1, kb: "none" },
+    texts: [], fx: { filter: "none", amt: 1, kb: "none" }, hideVideo: false,
   };
 }
 export function cleanScene(raw, srcW = 1920, srcH = 1080) {
@@ -145,6 +145,7 @@ export function cleanScene(raw, srcW = 1920, srcH = 1080) {
     radius: clamp(num(r.radius, 0), 0, 0.5),
     texts: (Array.isArray(r.texts) ? r.texts : []).slice(0, MAX_TEXTS).map(cleanText),
     fx: cleanFx(r.fx),
+    hideVideo: !!r.hideVideo,     // only the sound of the video is used: the picture is the background, the texts and the captions
   };
 }
 export function cleanFx(f) {
@@ -162,7 +163,7 @@ export function isIdentity(scene) {
   const b = scene.box;
   return scene.format === "original" && !(scene.texts && scene.texts.length) && !!b &&
     Math.abs(b.x - 0.5) < 1e-6 && Math.abs(b.y - 0.5) < 1e-6 && Math.abs(b.w - 1) < 1e-6 && Math.abs(b.h - 1) < 1e-6 &&
-    scene.zoom === 1 && !scene.px && !scene.py && !scene.radius &&
+    scene.zoom === 1 && !scene.px && !scene.py && !scene.radius && !scene.hideVideo &&
     !(scene.fx && ((scene.fx.filter && scene.fx.filter !== "none") || (scene.fx.kb && scene.fx.kb !== "none")));
 }
 

@@ -11,7 +11,7 @@ Alat za pripremu kratkih videa i klipova iz predavanja, sve u pregledniku. Prevu
 * **Okvir (scena)**: format slike, pozadina (boja ili tvoja slika), video kao pokretni i kadrirani okvir, do 12 tekstova s animacijom. Sve se radi mišem. Okvir se može spremiti kao predložak i pamtiti za sljedeći klip. Detalji u [docs/ARHITEKTURA.md](docs/ARHITEKTURA.md).
 * **Jedan ekran za uređivanje** (v21): lijevo traka s ikonicama (Titlovi, Stil, Tekst, Video, Efekti, Pozadina, Zaklone), desno samo postavke izabranog, gore tri koraka (Otvori, Uredi, Izvezi) i jedno svijetlo dugme Izvezi. Desni klik na titl, tekst, sliku ili blok na vremenskoj liniji otvara meni. Prečice S (podijeli), Delete, Ctrl+D (dupliraj), magnet za lijepljenje rubova i zum vremenske linije (Ctrl+točkić).
 * **Efekti**: osam filtera boje s jačinom, lagani pokret kamere kroz klip i animacije titlova (iskakanje, pojavljivanje, klizanje, isticanje riječi, kucanje slovo po slovo). Vide se u pregledu i u izvozu.
-* **Pozadina**: boja, slika, zamućeni isti video ili drugi video koji se vrti u krug bez zvuka. Spušta se mišem na sliku ili u panel Pozadina. Drugi video se ne čuva u pregledniku.
+* **Pozadina**: boja, slika, zamućeni isti video ili drugi video koji se vrti u krug bez zvuka. Spušta se mišem na sliku ili u panel Pozadina. Drugi video se ne čuva u pregledniku. Sam snimak se može sakriti (ostaje samo njegov zvuk), pa se vidi samo pozadina, tekstovi i titlovi.
 * **Skraćivanje i produžavanje** označavanjem početka i kraja na vremenskoj liniji (ili tasterima I i O). Klip iz "Pronađi klipove" se otvara unutar cijelog snimka, pa mu se granice mogu povući bilo gdje; dodani dio se sam prepozna i prevede. Izvoz i SRT sadrže samo označeni dio.
 * **Povlačenje kao u drugim alatima**: titlove na slici povlačiš u svim smjerovima (uglovi mijenjaju veličinu slova, dvostruki klik vraća na sredinu), zaklone i naslove povlačiš na slici, a svaki blok na vremenskoj liniji (titl, zaklona, naslov) pomjeraš u vremenu, rubovima mijenjaš početak i kraj. Razmak pokreće video, Delete briše zaklonu ili naslov, Ctrl+Z i Ctrl+Y poništavaju i vraćaju.
 * **Zone aplikacija za 9:16**: iznad slike su dugmad formata, a za 9:16 se prikažu zone koje TikTok i Instagram prekrivaju. Titlovi su zadano izvan njih; kad ih povučeš niže, zona se samo zažuti kao upozorenje. Brojevi su približni (Meta objavljuje 14, 35 i 6 posto za oglase, za TikTok i Shorts su to zaokruženi podaci iz uputstava za autore), pa ih provjeri na svom telefonu.
@@ -63,7 +63,9 @@ public/            ono što stiže u preglednik
                    wave.js (valni oblik zvuka na vremenskoj liniji),
                    render.js (izvoz), translate.js,
                    i18n.js (tekstovi), whisper-worker.js (model na računaru)
-  js/vendor/       mp4-muxer (MIT licenca u istoj mapi)
+  js/ui/           modal.js (prozor za pitanja), numfield.js (polja umjesto klizača), tour.js (obilazak)
+  js/features/     projects.js, cuts.js, usage.js, audioread.js (zvuk dio po dio)
+  js/vendor/       mp4-muxer (MIT) i mediabunny (MPL-2.0), licence u istoj mapi
   _headers         sigurnosna zaglavlja za stranicu (CSP i druga)
 worker/index.js    Worker: /api/health, /api/asr, /api/hf/*
 wrangler.jsonc     podešavanje za Cloudflare
@@ -81,6 +83,8 @@ npm run test:ui   provjere sučelja u pregledniku (potrebni Python, Playwright i
 Provjere logike se pokreću i na GitHubu pri svakom `push`.
 
 ## Granice i napomene
+
+* Dužina: snimak do oko 3 sata, jedan klip do 30 minuta (duži klip se može izvesti, ali aplikacija prvo pita). To su procjene iz potrošnje memorije, ne mjerenja.
 
 * Aplikacija ne preuzima videe s TikToka, Instagrama ni YouTubea. Obrađuj samo snimke koje imaš pravo koristiti.
 * Za prepoznavanje se šalje samo zvuk (Cloudflare ili Groq), za prevod i ispravak samo tekst titlova. Prepoznavanje i prevod mogu griješiti, tekst uvijek provjeri prije objave.

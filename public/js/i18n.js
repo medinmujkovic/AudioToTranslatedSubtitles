@@ -323,7 +323,7 @@ const D = {
   pillGemOn: ["Gemini ključ unesen", "Gemini key set"],
   pillGemOff: ["Gemini nije uključen", "Gemini is off"],
   quickTitle: ["Stilovi jednim klikom", "Styles in one click"],
-  quickNote: ["Fino podešavanje je u kartici Stil.", "Fine tuning is in the Style tab."],
+  quickNote: ["Fino podešavanje je u Izgled i animacija, iznad liste titlova.", "Fine tuning is in Look and animation, above the caption list."],
   tlWave: ["Video", "Video"],
   tlHint: ["Klik na blok ga označi. Svaki blok (titl, zaklona, naslov) povuci da ga pomjeriš, a rub da mu promijeniš početak ili kraj. Bijele ručke na ivicama skraćuju video (tipke I i O postavljaju početak i kraj).", "A click selects a block. Drag any block (caption, cover-up, title) to move it, and its edge to change its start or end. The white handles at the edges trim the video (keys I and O set the start and end)."],
   findPh: ["Pronađi tekst", "Find text"],
@@ -466,7 +466,7 @@ const D = {
   splitTip: ["Podijeli označeni titl na kursoru (S)", "Split the selected caption at the playhead (S)"],
   delTip: ["Obriši označeno (Delete)", "Delete the selection (Delete)"],
   dupTip: ["Dupliraj označeno (Ctrl+D)", "Duplicate the selection (Ctrl+D)"],
-  snapTip: ["Lijepljenje uz kursor i susjedne blokove", "Snap to the playhead and to neighbouring blocks"],
+  snapTip: ["Magnet: kad vučeš titl ili ručku klipa, rub se sam prilijepi uz crvenu liniju (kursor) i uz susjedne titlove. Isključi ga za slobodno pomjeranje.", "Magnet: when you drag a caption or a clip handle, its edge sticks to the red line (playhead) and to neighbouring captions. Turn it off to move freely."],
   zoomIn: ["Uvećaj vremensku liniju (Ctrl+točkić)", "Zoom the timeline in (Ctrl+wheel)"],
   zoomOut: ["Umanji vremensku liniju", "Zoom the timeline out"],
   nothingSel: ["Prvo označi titl, tekst ili zaklonu.", "Select a caption, text or cover-up first."],
@@ -482,6 +482,106 @@ const D = {
   bgSet: ["Pozadina zamijenjena.", "Background replaced."],
   bgVideoClip: ["Drugi video", "Other video"],
   cap1: ["Titl", "Caption"],
+  hideVidL: ["Sakrij video, ostaje samo zvuk", "Hide the video, keep only the sound"],
+  hideVidD: ["Vidi se samo pozadina, tekstovi i titlovi (npr. poster predavanja). Zvuk snimka ostaje i u izvozu.", "Only the background, the texts and the captions show (for example a lecture poster). The sound stays, in the export too."],
+  cmHideVideo: ["Sakrij video, ostavi zvuk", "Hide the video, keep the sound"],
+  cmShowVideo: ["Prikaži video ponovo", "Show the video again"],
+  videoHidden: ["Video je sakriven, zvuk ostaje.", "The video is hidden, the sound stays."],
+  videoShown: ["Video se ponovo vidi.", "The video shows again."],
+  yesGo: ["Da, nastavi", "Yes, go on"],
+  restoreYes: ["Vrati raniji rad", "Restore my earlier work"],
+  tplNamePh: ["npr. Predavanja, serijal 1", "e.g. Lectures, series 1"],
+  save: ["Sačuvaj", "Save"],
+  projTitle: ["Moji projekti", "My projects"],
+  projImport: ["Otvori projekt iz fajla", "Open a project file"],
+  projEmpty: ["Ovdje će se pojaviti klipovi na kojima radiš. Sve se čuva u ovom pregledniku.", "The clips you work on will show here. Everything is kept in this browser."],
+  projClip: ["Klip {0} do {1}", "Clip {0} to {1}"],
+  projWhole: ["Cijeli snimak, {0}", "Whole recording, {0}"],
+  projCaps: ["{0} titlova", "{0} captions"],
+  projOpen: ["Otvori", "Open"],
+  projSave: ["Sačuvaj projekt u fajl (za drugi računar)", "Save the project as a file (for another computer)"],
+  projDelQ: ["Obrisati projekt \"{0}\"? Snimak na računaru ostaje.", "Delete the project \"{0}\"? The recording on your computer stays."],
+  projSaved: ["Projekt je sačuvan u fajl. Na drugom računaru ga otvori dugmetom Otvori projekt iz fajla.", "The project is saved as a file. On another computer open it with Open a project file."],
+  projPickQ: ["Izaberi snimak \"{0}\" sa računara. Projekt se otvara tačno gdje si stao.", "Choose the recording \"{0}\" on your computer. The project opens exactly where you left it."],
+  projPick: ["Izaberi snimak", "Choose the recording"],
+  projImported: ["Projekt \"{0}\" je dodan u listu.", "The project \"{0}\" is added to the list."],
+  projBadFile: ["To nije fajl projekta Subtitle Studija.", "That is not a Subtitle Studio project file."],
+  projOtherFile: ["Izabrani snimak \"{0}\" nije \"{1}\". Ipak otvoriti projekt s njim?", "The chosen recording \"{0}\" is not \"{1}\". Open the project with it anyway?"],
+  hdrOpen: ["Otvori", "Open"],
+  hdrHelp: ["Pomoć", "Help"],
+  setupTip: ["Priprema: besplatni ključevi i provjera", "Setup: free keys and a check"],
+  guideTip: ["Kratki vodič kroz ekran", "A short tour of the screen"],
+  tabTitles: ["Naslovi", "Titles"],
+  segList: ["Lista titlova", "Caption list"],
+  segLook: ["Izgled i animacija", "Look and animation"],
+  fmTag916: ["TikTok, Reels, Shorts", "TikTok, Reels, Shorts"],
+  fmTag11: ["Objava, kvadrat", "Square post"],
+  fmTag45: ["Instagram objava", "Instagram post"],
+  fmTag169: ["YouTube, široko", "YouTube, wide"],
+  an2None: ["Bez", "None"], an2Pop: ["Iskoči", "Pop"], an2Fade: ["Pojavi se", "Fade in"], an2Slide: ["Klizni gore", "Slide up"], an2Bounce: ["Odskoči", "Bounce"], an2Zoom: ["Zum", "Zoom"],
+  an2Kara: ["Riječi svijetle", "Words light up"], an2Words: ["Riječ po riječ", "Word by word"], an2Box: ["Riječ u kutiji", "Word in a box"], an2Type: ["Kucanje", "Typewriter"],
+  anWords: ["Riječ po riječ (pojavljuju se dok se izgovaraju)", "Word by word (they appear as they are said)"],
+  anBox: ["Riječ u kutiji (izgovorena riječ u obojenoj kutiji)", "Word in a box (the spoken word in a coloured box)"],
+  hsCuts: ["izrezani dijelovi", "cut parts"],
+  cutsInfo: ["({0} izrezano)", "({0} cut out)"],
+  cutRestore: ["Vrati ovaj dio", "Put this part back"],
+  cutDone: ["Dio je izrezan. Pri puštanju i u izvozu se preskače. Ctrl+Z ga vraća.", "The part is cut out. It is skipped when playing and in the export. Ctrl+Z brings it back."],
+  cutGo: ["Izreži", "Cut out"],
+  engKeyOk: ["ključ unesen", "key entered"],
+  engNeedsKey: ["treba tvoj besplatni ključ", "needs your free key"],
+  engReady: ["spreman", "ready"],
+  engNotFound: ["nije pronađen", "not found"],
+  engAlways: ["uvijek dostupan, sporiji", "always there, slower"],
+  engResting: ["potrošeno za danas, opet od {0}", "used up for today, back at {0}"],
+  engToday: ["danas ovdje: {0} min", "today here: {0} min"],
+  engCfShared: ["Besplatno oko {0} min zvuka dnevno, zajedničko za sve korisnike stranice (procjena prema cjenovniku Cloudflarea).", "About {0} min of sound a day for free, shared by everyone using the site (estimate from Cloudflare's price list)."],
+  exWhat: ["Šta izvoziš", "What to export"],
+  exW1: ["Video s titlovima", "Video with captions"], exW1d: ["MP4, titlovi u slici", "MP4, captions in the picture"],
+  exW2: ["Video bez titlova", "Video without captions"], exW2d: ["MP4, samo slika i zvuk", "MP4, picture and sound only"],
+  exW3: ["Samo zvuk", "Sound only"], exW3d: ["M4A, za podcast ili montažu", "M4A, for a podcast or editing"],
+  exW4: ["Samo titlovi", "Captions only"], exW4d: ["SRT za YouTube i druge", "SRT for YouTube and others"],
+  exFast: ["najbrže", "fastest"], exGood: ["preporučeno", "recommended"], exBest: ["najoštrije", "sharpest"],
+  exProj: ["Projekt u fajl", "Project to a file"],
+  exSum: ["{0} · {1}", "{0} · {1}"],
+  exEst: ["Procjena na ovom računaru: oko {0}, fajl oko {1} MB. Drži ovaj tab otvoren.", "Estimate on this computer: about {0}, file about {1} MB. Keep this tab open."],
+  exEstSrt: ["Odmah, fajl od par kilobajta.", "At once, a file of a few kilobytes."],
+  exEstAudio: ["Nekoliko sekundi.", "A few seconds."],
+  exGoSrt: ["Preuzmi SRT", "Download SRT"], exGoAudio: ["Izvezi zvuk", "Export the sound"],
+  exAudioBusy: ["Izvozim zvuk", "Exporting the sound"],
+  dlFile: ["Preuzmi fajl", "Download the file"],
+  busyEl: ["Traje {0}", "Running {0}"],
+  busyEta: ["preostalo oko {0}", "about {0} left"],
+  tooBig: ["Ovaj preglednik ne može čitati zvuk ovog fajla dio po dio, a fajl je prevelik da se učita odjednom. Pretvori ga u MP4 (H.264 i AAC) pa pokušaj ponovo.", "This browser cannot read the sound of this file piece by piece, and the file is too big to load at once. Convert it to MP4 (H.264 with AAC) and try again."],
+  snapLbl: ["Magnet", "Magnet"],
+  tourGo: ["Kratki obilazak", "Quick tour"],
+  tourNext: ["Dalje", "Next"], tourBack: ["Nazad", "Back"], tourSkip: ["Preskoči", "Skip"], tourDone: ["Gotovo", "Done"],
+  helpLead: ["Osam stvari koje ova aplikacija radi. Kratki obilazak pokazuje svaku na ekranu.", "Eight things this app does. The quick tour points to each one on the screen."],
+  keysTitle: ["Prečice na tastaturi", "Keyboard shortcuts"],
+  kPlay: ["Pusti ili zaustavi", "Play or pause"], kSeek: ["Nazad ili naprijed", "Back or forward"], kUndo: ["Poništi ili vrati", "Undo or redo"],
+  kCut: ["Izreži označeni dio", "Cut the selected part"], kEsc: ["Odustani od označavanja", "Cancel the selection"], kInOut: ["Početak ili kraj klipa na kursoru", "Clip start or end at the playhead"],
+  h1T: ["Otvori snimak", "Open a recording"], h1X: ["Prevuci video ili zvuk ovdje. Fajl ostaje na tvom računaru.", "Drop a video or sound file here. The file stays on your computer."],
+  h2T: ["Odredi klip", "Set the clip"], h2X: ["Povuci žute ručke na vremenskoj traci. Klip može ići bilo gdje u cijelom snimku.", "Drag the yellow handles on the timeline. The clip can go anywhere in the whole recording."],
+  h3T: ["Izreži dio", "Cut a part out"], h3X: ["Prevuci mišem preko talasa zvuka, pa klikni Izreži. Taj dio se preskače u videu i u titlovima.", "Drag across the sound wave, then click Cut. That part is skipped in the video and the captions."],
+  h4T: ["Titlovi i prevod", "Captions and translation"], h4X: ["Lista titlova. Klik na red skače na to mjesto, tekst se mijenja direktno. Jezik na videu biraš iznad liste.", "The caption list. A click on a row jumps there, the text is edited in place. Pick the language on the video above the list."],
+  h5T: ["Izgled i animacija", "Look and animation"], h5X: ["Font, boje, kutija i animacija titlova. Animacije se vide na pločicama prije izbora.", "Font, colours, box and caption animation. The tiles show each animation before you pick it."],
+  h6T: ["Okvir videa", "Video frame"], h6X: ["Format (9:16, 1:1...), položaj i veličina videa. Video se može i sakriti, tada ostaje samo zvuk.", "Format (9:16, 1:1...), position and size of the video. The video can be hidden, then only the sound stays."],
+  h7T: ["Pozadina", "Background"], h7X: ["Boja, slika, zamućeni video ili drugi video iza predavača.", "A colour, a picture, the blurred video or another video behind the speaker."],
+  h8T: ["Izvoz", "Export"], h8X: ["Video s titlovima ili bez njih, samo zvuk ili SRT. Sve se pravi na tvom računaru.", "Video with or without captions, sound only or SRT. Everything is made on your computer."],
+  tProj: ["Ovdje su sačuvani projekti. Klik na karticu nastavlja rad.", "Saved projects are here. A click on a card continues the work."],
+  tStepsT: ["Tri koraka", "Three steps"], tSteps: ["Otvori, uredi, izvezi. Tačka pokazuje gdje si.", "Open, edit, export. The dot shows where you are."],
+  tEngT: ["Prepoznavanje govora", "Speech recognition"], tEng: ["Koji servis radi i koliko je minuta danas ostalo.", "Which service works and how many minutes are left today."],
+  langOnVideo: ["Jezik na videu:", "Language on the video:"],
+  langAddPh: ["+ dodaj jezik", "+ add a language"],
+  langDrop: ["Ukloni ovaj jezik", "Remove this language"],
+  langAdding: ["Prevodim na: {0}", "Translating into {0}"],
+  langAdded: ["Dodan jezik: {0}. Klikni na njega da se prikaže na videu.", "Added {0}. Click it to show it on the video."],
+  srtMany: ["Preuzeto {0} SRT fajlova, po jedan za svaki jezik.", "Downloaded {0} SRT files, one for each language."],
+  batchPick: ["Za izvoz", "To export"], batchAll: ["Označi sve", "Mark all"], batchN: ["Označeno: {0}", "Marked: {0}"], batchGo: ["Izvezi označene", "Export marked"],
+  batchQ: ["Izvesti {0} klipova jedan za drugim? Svaki dobija titlove i izgled kao zadnji izvezeni klip. Možeš prekinuti bilo kada.", "Export {0} clips one after another? Each gets captions and the look of the last exported clip. You can stop at any time."],
+  batchOf: ["Klip {0} od {1}.", "Clip {0} of {1}."], batchDoneT: ["Izvezeni klipovi", "Exported clips"], batchSum: ["Gotovo {0} od {1}.", "{0} of {1} done."],
+  batchStopped: ["Prekinuto.", "Stopped."], batchDlAll: ["Preuzmi sve", "Download all"],
+  longClipQ: ["Klip traje {0}. Izvoz klipa dužeg od 30 minuta traje dugo i troši puno memorije. Nastaviti?", "The clip is {0} long. Exporting a clip over 30 minutes takes long and uses a lot of memory. Continue?"],
+  limRec: ["Snimak do oko 3 sata", "Recordings up to about 3 hours"], limClip: ["Klip do 30 minuta", "Clips up to 30 minutes"], limCf: ["Cloudflare: oko {0} min govora dnevno", "Cloudflare: about {0} min of speech a day"],
   notMedia: ["To nije slika ni video.", "That is not a picture or a video."],
   extendHearing: ["Prepoznajem dodani dio klipa", "Recognizing the added part of the clip"],
   extendDone: ["Dodano {0} titlova za produženi dio.", "Added {0} captions for the longer part."],
@@ -518,97 +618,6 @@ const D = {
   badHost: ["Adresa mora počinjati sa https:// (za probu na računaru može i http://localhost). Druge adrese se ne prihvataju.", "The address must start with https:// (http://localhost is allowed for tests on this computer). Other addresses are not accepted."],
   chVideo: ["video", "video"],
   chAudio: ["samo zvuk", "audio only"],
-  helpText: [
-`SUBTITLE STUDIO, UPUTSTVO
-
-KORACI (traka na vrhu pokazuje gdje si)
-1. Otvori. Klikni "Otvori video" ili prevuci snimak u okvir. Snimak ostaje na tvom računaru. Zatim biraš: "Uredi cijeli snimak", "Izreži dio" ili "Pronađi klipove" (za duge snimke). Kvačice "Odmah prepoznaj govor" i "Prevedi titlove" možeš isključiti ako titlovi sada ne trebaju.
-2. Okvir. Biraš format (original, 9:16, 1:1, 4:5, 16:9), pozadinu (boja ili tvoja slika), a video mišem namještaš na slici: povuci ga da ga pomjeriš, uglovi mijenjaju veličinu, stranice kadriraju. Naslove dodaješ dugmetom, povlačiš ih gdje trebaju i biraš animaciju. Okvir možeš spremiti kao predložak, ili uključiti "Pamti okvir za sljedeći klip".
-3. Titlovi. Provjeri tekst, vrijeme i upozorenja o brzini čitanja. "Popravi upozorenja" mijenja samo vremena (preklapanja, prekratke i prebrze titlove), nikad tekst. Sve se može poništiti (Ctrl+Z).
-4. Izvezi. Biraš uz titlove, bez titlova (samo slika) ili samo SRT datoteku. MP4 se pravi u pregledniku, kadar po kadar, pa duži klip može potrajati. Ostavi tab otvoren.
-
-EKRAN ZA UREĐIVANJE
-Lijevo je traka s ikonicama: Titlovi, Stil, Tekst, Video, Efekti, Pozadina i Zaklone. Desno se otvara samo ono što izabereš. Gore su tri koraka: Otvori, Uredi, Izvezi. Svaka ikonica ima opis kad pređeš mišem preko nje.
-Desni klik na titl, tekst, sliku ili blok na vremenskoj liniji otvara meni s radnjama za taj dio. Prečice: razmak pusti, S podijeli titl na kursoru, Delete obriši označeno, Ctrl+D dupliraj, Ctrl+Z poništi, Ctrl+točkić uveća vremensku liniju. Magnet (ikonica potkovice) lijepi rubove uz kursor i susjedne blokove.
-
-EFEKTI I POZADINA
-U Efektima biraš filter boje i njegovu jačinu, lagani pokret kamere (približi ili udalji kroz klip) i animaciju titlova, među njima i kucanje slovo po slovo. Pozadinu mijenjaš tako što na sliku ili u panel Pozadina spustiš sliku ili video. Video u pozadini se vrti u krug bez zvuka i ne čuva se u pregledniku, pa ga poslije ponovnog otvaranja treba spustiti opet.
-
-DUŽI KLIP OD PRONAĐENOG
-Klip iz "Pronađi klipove" se otvara unutar cijelog snimka: njegov dio je označen, a ostatak snimka je lijevo i desno, isprugan. Povuci bijelu ručku kraja ili početka koliko hoćeš (na rubu se vremenska linija sama pomjera, Esc odustaje) i klip postane duži. Dodani dio se sam prepozna i prevede, a titlovi koje si već uredio ostaju kako jesu.
-
-POVLAČENJE (isto kao u drugim alatima za video)
-Sve se radi mišem. Titlovi na slici: povuci tekst da ga pomjeriš u svim smjerovima (vodilica pokaže sredinu), uglovi mijenjaju veličinu slova, dvaput klikni da se vrate na sredinu. Zaklone: povuci ih na slici, uglovi mijenjaju veličinu. Na vremenskoj liniji svaki blok (titl, zaklona, naslov) povlačiš da ga pomjeriš u vremenu, a rubove da mu promijeniš početak i kraj. Ako rub titla povučeš preko susjednog titla, susjedni se skrati, a ako ga potpuno prekriješ, tekstovi se spoje u jedan (tokom povlačenja prekriveni titl je prugast, Ctrl+Z vraća, Esc odustaje). Cijeli titl ne možeš povući preko drugog, staje uz njega. Klik na prazno mjesto pomjera pokazivač. Razmak pokreće i zaustavlja video, Delete briše označenu zaklonu ili naslov, Ctrl+Z poništava, Ctrl+Y vraća.
-
-FORMAT I ZONE APLIKACIJA
-Iznad slike su dugmad formata. Za 9:16 se prikažu zone koje TikTok i Instagram prekrivaju svojim dugmadima i tekstom, a titlovi ostaju izvan njih. Brojevi zona su približni (za Meta oglase postoji službeno uputstvo, za TikTok i Shorts su to zaokruženi podaci iz uputstava za autore), pa ih provjeri na svom telefonu prije objave.
-
-SINKRONIZACIJA SA ZVUKOM
-Poslije prepoznavanja program poravna titlove prema stvarnom zvuku. Ako ipak kasne ili žure, koristi "Poravnaj sa zvukom" ili pomjeri sve titlove za 0,1 s dugmadima. Program ne može znati tačnost svakog titla, pa uvijek pogledaj nekoliko mjesta u klipu.
-
-SKRAĆIVANJE
-Na vremenskoj liniji povuci lijevu i desnu ručku, ili stani na mjesto i pritisni I (početak) i O (kraj). "Cijeli klip" vraća sve. Izvoz i SRT sadrže samo označeni dio.
-
-DUGI SNIMCI
-"Pronađi klipove" nudi dva načina. Po pauzama i rečenicama (preporučeno) ne traži nikakav ključ. Ako ipak uneseš Gemini ključ, klipovi se ocijene i dobiju naslov.
-
-PRIPREMA (dugme u zaglavlju)
-Vodi te kroz besplatne ključeve: Groq (brže prepoznavanje) i Gemini (ispravak teksta i naslovi klipova). Oba su neobavezna. Dugme "Provjeri ključ" odmah kaže da li ključ radi. U Postavkama možeš uključiti da se ključevi ne pamte na ovom računaru, nego samo dok je kartica otvorena.
-
-PRVO POKRETANJE
-Ako server za prepoznavanje ne radi, preglednik jednom preuzme model za govor (40 do 250 MB) i pamti ga.
-
-AKO PREVOD NE RADI
-Aplikacija sama pokuša više prevodilaca. Ako nijedan ne uspije, titlovi ostaju na originalnom jeziku. Tada koristi "Poboljšaj prevod uz Claude (kopiraj i zalijepi)" ili upiši tekst ručno.
-
-OGRANIČENJA
-Preglednik čita samo MP4 (H.264) i WebM. Pri izvozu u MP4 treba noviji Chrome ili Edge. Prepoznavanje i prevod mogu griješiti, uvijek provjeri tekst prije objave. Koristi samo snimke na koje imaš pravo.
-Greška: pošalji poruku iz crvenog okvira.`,
-`SUBTITLE STUDIO, GUIDE
-
-STEPS (the bar at the top shows where you are)
-1. Open. Click "Open video" or drop a recording in the box. It stays on your computer. Then choose "Edit the whole recording", "Cut a part" or "Find clips" (for long recordings). The boxes "Recognise speech right away" and "Translate the captions" can be switched off if you do not need captions yet.
-2. Frame. Choose the format (original, 9:16, 1:1, 4:5, 16:9) and the background (a colour or your own picture), and place the video with the mouse: drag it to move it, corners resize it, sides crop it. Add titles with the button, drag them where they belong and pick an animation. Save the frame as a template, or switch on "Remember the frame for the next clip".
-3. Captions. Check the text, the timing and the reading speed warnings. "Fix warnings" changes timing only (overlaps, captions that are too short or too fast), never the text. Everything can be undone (Ctrl+Z).
-4. Export. Choose with captions, without captions (picture only) or just an SRT file. The MP4 is made in the browser, frame by frame, so a longer clip can take a while. Keep the tab open.
-
-THE EDITING SCREEN
-On the left is a bar of icons: Captions, Style, Text, Video, Effects, Background and Cover-ups. On the right only what you chose opens. At the top are three steps: Open, Edit, Export. Every icon has a description when the mouse is over it.
-A right-click on a caption, a text, the picture or a block on the timeline opens a menu with the actions for it. Shortcuts: Space plays, S splits the caption at the playhead, Delete removes the selection, Ctrl+D duplicates, Ctrl+Z undoes, Ctrl+wheel zooms the timeline. The magnet (horseshoe icon) sticks edges to the playhead and to neighbouring blocks.
-
-EFFECTS AND BACKGROUND
-In Effects you choose a colour filter and its strength, a slight camera move (zoom in or out through the clip) and the caption animation, typing letter by letter among them. To change the background, drop a picture or a video on the picture or in the Background panel. A background video loops without sound and is not kept in the browser, so after opening the project again it has to be dropped again.
-
-A CLIP LONGER THAN THE ONE FOUND
-A clip from "Find clips" opens inside the whole recording: its part is marked, and the rest of the recording is to the left and right, striped. Drag the white end or start handle as far as you like (at the edge the timeline scrolls by itself, Esc cancels) and the clip gets longer. The added part is recognized and translated by itself, and the captions you already edited stay as they are.
-
-DRAGGING (the same as in other video tools)
-Everything is done with the mouse. Captions on the picture: drag the text to move it in any direction (a guide shows the middle), the corners change the letter size, double-click puts them back in the middle. Cover-ups: drag them on the picture, the corners resize them. On the timeline every block (caption, cover-up, title) is dragged to move it in time, and its edges change its start and end. If you drag the edge of a caption over the next one, the next one is cut back, and if you cover it completely the texts are joined into one (while dragging the covered caption is striped, Ctrl+Z undoes, Esc cancels). A whole caption cannot be dragged over another, it stops next to it. A click on an empty spot moves the playhead. Space plays and stops the video, Delete removes the selected cover-up or title, Ctrl+Z undoes, Ctrl+Y redoes.
-
-FORMAT AND APP ZONES
-The format buttons are above the picture. For 9:16 the zones that TikTok and Instagram cover with their own buttons and text are shown, and the captions stay outside them. The zone numbers are approximate (Meta publishes official guidance for ads, the TikTok and Shorts figures are rounded numbers from creator guides), so check them on your own phone before publishing.
-
-SYNC WITH THE SOUND
-After recognition the program aligns the captions with the real sound. If they are still late or early, use "Align with the sound" or move all captions by 0.1 s with the buttons. The program cannot know how accurate each caption is, so always check a few places in the clip.
-
-TRIMMING
-On the timeline drag the left and right handles, or stop at a spot and press I (start) and O (end). "Whole clip" resets it. The export and the SRT hold only the marked part.
-
-LONG RECORDINGS
-"Find clips" offers two ways. By pauses and sentences (recommended) needs no key. If you do add a Gemini key, the clips are rated and get a title.
-
-SETUP (button in the header)
-It walks you through the free keys: Groq (faster recognition) and Gemini (text correction and clip titles). Both are optional. The "Check the key" button says at once whether a key works. In Settings you can choose not to remember keys on this computer, only while the tab is open.
-
-FIRST RUN
-If the recognition server does not work, the browser downloads the speech model once (40 to 250 MB) and keeps it.
-
-IF TRANSLATION FAILS
-The app tries several translators by itself. If none works, the captions stay in the original language. Then use "Improve the translation with Claude (copy and paste)" or type the text by hand.
-
-LIMITS
-The browser reads only MP4 (H.264) and WebM. Exporting MP4 needs a recent Chrome or Edge. Recognition and translation can be wrong, always check the text before publishing. Use only videos you have the right to use.
-Error: send the message from the red box.`],
 };
 
 export const LANGS_UI = ["bs", "en"];
