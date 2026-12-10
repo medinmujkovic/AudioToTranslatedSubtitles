@@ -71,6 +71,44 @@ export function moveEdge(seg, edge, to, total, minLen = 0.2) {
   return seg;
 }
 
+// A caption whose edge was dragged over its neighbours (the way a clip is stretched over the next one in a video editor).
+// `orig` lists the other captions with their ORIGINAL times: [{ o, s, e }]. `g` already has its new edge. Returns what happens to each neighbour that is in the way:
+//   { o, cover: true }       the dragged caption now covers it completely (or what is left of it is shorter than `minLen`): its text joins the dragged caption
+//   { o, s, e }              it is partly covered: its near end is cut back to the edge of the dragged caption
+// Neighbours that were not reached are not in the list.
+export function coverPlan(g, edge, orig, minLen = 0.2) {
+  const gs = Number(g.s), ge = Number(g.e), plan = [];
+  for (const { o, s, e } of orig) {
+    if (edge === "e") {
+      if (s < gs - 1e-6 || s >= ge - 1e-6) continue;                  // it starts before the dragged caption, or the edge did not reach it
+      plan.push(e <= ge + 1e-6 || e - ge < minLen ? { o, cover: true } : { o, s: +ge.toFixed(3), e });
+    } else {
+      if (e > ge + 1e-6 || e <= gs + 1e-6) continue;                  // it ends after the dragged caption ends, or the edge did not reach it
+      plan.push(s >= gs - 1e-6 || gs - s < minLen ? { o, cover: true } : { o, s, e: +gs.toFixed(3) });
+    }
+  }
+  return plan;
+}
+// The text of the covered captions joins the dragged one, in the order of the time (before it for the start edge, after it for the end edge). Nothing is lost.
+export function mergeCovered(g, covered, edge) {
+  const list = covered.slice().sort((a, b) => Number(a.s) - Number(b.s)), cat = parts => parts.map(x => String(x || "").trim()).filter(Boolean).join(" ");
+  const field = f => edge === "e" ? cat([g[f], ...list.map(o => o[f])]) : cat([...list.map(o => o[f]), g[f]]);
+  g.src = field("src"); g.tr = field("tr");
+  if (list.some(o => o.eng === "MyMemory")) g.eng = "MyMemory";
+  return g;
+}
+// How far a whole caption may move: it stops at the neighbours instead of going over them. Returns the allowed start range [lo, hi].
+export function moveRange(g, others, total) {
+  const gs = Number(g.s), len = Number(g.e) - gs;
+  let lo = 0, hi = Math.max(0, total - len);
+  for (const o of others) {
+    const os = Number(o.s), oe = Number(o.e);
+    if (os < gs - 1e-6) lo = Math.max(lo, Math.min(oe, gs));         // the one before: stop where it ends (never push past where we are now)
+    else hi = Math.min(hi, Math.max(os - len, gs));                   // the one after: stop where it starts
+  }
+  return [lo, Math.max(lo, hi)];
+}
+
 // Fixes what can be fixed without touching the words: overlaps, too short and too fast captions.
 // Never changes the text, never moves a caption's start later than it was, never makes two captions overlap.
 // Returns a NEW list (sorted by start) and a summary; the input is left as it was, so the caller can show it and undo.

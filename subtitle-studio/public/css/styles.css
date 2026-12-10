@@ -111,6 +111,7 @@ header{height:56px;display:flex;align-items:center;gap:10px;padding:0 16px;backg
 .tlb .hl,.tlb .hr{position:absolute;top:0;bottom:0;width:6px;cursor:ew-resize}
 .tlb .hl{left:0}.tlb .hr{right:0}
 .tlb.cap.weak{outline:2px solid var(--warn)}
+.tlb.cap.merge{opacity:.45;background-image:repeating-linear-gradient(135deg,#0004 0 6px,transparent 6px 12px);outline:2px dashed #fff}
 .tlb.cap.ghost{background:repeating-linear-gradient(135deg,#2dd4bf55 0 4px,#2dd4bf22 4px 8px);outline:1px dashed var(--lc)}
 .tlb.cov{top:102px;height:20px;background:var(--lv);cursor:grab}
 .tlb.txt{top:124px;height:20px;background:var(--lt);cursor:grab}

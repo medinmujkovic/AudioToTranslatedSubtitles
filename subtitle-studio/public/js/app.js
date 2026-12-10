@@ -1238,7 +1238,7 @@ function renderTimeline() {
   S.segs.forEach(g => {
     const s = num(g.s), e = num(g.e); if (e <= s) return;
     const d = document.createElement("div");
-    d.className = "tlb cap" + ((g.tr || "").trim() ? "" : " ghost") + (g.eng === "MyMemory" ? " weak" : "") + (g === S.openSeg ? " sel" : "");
+    d.className = "tlb cap" + ((g.tr || "").trim() ? "" : " ghost") + (g.eng === "MyMemory" ? " weak" : "") + (g.merging ? " merge" : "") + (g === S.openSeg ? " sel" : "");
     d.dataset.i = S.segs.indexOf(g);
     d.style.left = (s / D * 100) + "%"; d.style.width = Math.max((e - s) / D * 100, 0.3) + "%";
     d.title = g.tr || g.src || "";
@@ -1263,19 +1263,39 @@ function renderTimeline() {
 function dragCaption(e, blk) {
   const tl = $("#tl"), g = S.segs[+blk.dataset.i]; if (!g) return false;
   const h = e.target.dataset && e.target.dataset.h, r0 = tl.getBoundingClientRect(), D = S.video.dur;
-  const x0 = e.clientX, s0 = num(g.s), e0 = num(g.e); let moved = false;
+  const x0 = e.clientX, s0 = num(g.s), e0 = num(g.e); let moved = false, covered = [];
+  const orig = S.segs.filter(x => x !== g).map(x => ({ o: x, s: num(x.s), e: num(x.e) }));
   const at = ev => (ev.clientX - r0.left) / r0.width * D;
+  const restore = () => { g.s = s0; g.e = e0; orig.forEach(r => { r.o.s = r.s; r.o.e = r.e; delete r.o.merging; }); covered = []; };
   const move = ev => {
     if (!moved && Math.abs(ev.clientX - x0) < 4) return;
     moved = true;
-    if (h) { Cap.moveEdge(g, h, h === "s" ? s0 + (ev.clientX - x0) / r0.width * D : e0 + (ev.clientX - x0) / r0.width * D, D); seek(num(g[h])); }
-    else { g.s = s0; g.e = e0; Cap.shift(g, (ev.clientX - x0) / r0.width * D, D); seek(num(g.s)); }
+    const dt = (ev.clientX - x0) / r0.width * D;
+    restore();
+    if (h) {
+      // an edge may go over the neighbours: they are cut back, and a neighbour that is covered completely joins this caption when the mouse is let go
+      Cap.moveEdge(g, h, h === "s" ? s0 + dt : e0 + dt, D);
+      for (const p of Cap.coverPlan(g, h, orig)) { if (p.cover) { p.o.merging = true; covered.push(p.o); } else { p.o.s = p.s; p.o.e = p.e; } }
+      seek(num(g[h]));
+    } else {
+      // the whole caption stops at its neighbours
+      const [lo, hi] = Cap.moveRange({ s: s0, e: e0 }, orig.map(r => ({ s: r.s, e: r.e })), D);
+      const a = clamp(s0 + dt, lo, hi); g.s = +a.toFixed(3); g.e = +(a + e0 - s0).toFixed(3); seek(a);
+    }
     changed();
   };
-  trackPointer(move, () => {
+  trackPointer(move, ev => {
     if (!moved) { seek(clamp(at({ clientX: x0 }), 0, D)); switchTab("lines"); openRow(g, true); return; }
+    if (ev && ev.key === "Escape") { restore(); renderRows(); changed(); return; }           // Escape takes the drag back
+    orig.forEach(r => delete r.o.merging);
+    if (covered.length) {
+      Cap.mergeCovered(g, covered, h);
+      S.segs = S.segs.filter(x => !covered.includes(x));
+      if (covered.includes(S.openSeg)) S.openSeg = g;
+      toast(L("Spojeno s " + covered.length + " " + (covered.length === 1 ? "titlom" : "titla") + ", tekst je sačuvan. Ctrl+Z poništava.", "Merged with " + covered.length + " caption" + (covered.length === 1 ? "" : "s") + ", the text is kept. Ctrl+Z undoes it."), 6000);
+    }
     const before = S.segs.slice(); S.segs.sort((a, b) => num(a.s) - num(b.s));
-    if (S.segs.some((x, i) => x !== before[i])) renderRows();
+    if (covered.length || S.segs.some((x, i) => x !== before[i])) renderRows();
     changed(); snap();
   });
   return true;

@@ -40,8 +40,16 @@ def mm_route(route, request):
         route.fulfill(status=200, content_type="application/json", headers=CORS, body=json.dumps({"responseStatus": 403, "responseData": {"translatedText": "MYMEMORY WARNING"}})); return
     q = urllib.parse.parse_qs(urllib.parse.urlparse(request.url).query).get("q", [""])[0]
     route.fulfill(status=200, content_type="application/json", headers=CORS, body=json.dumps({"responseStatus": 200, "responseData": {"translatedText": "MM: " + q}}))
-ASR_JSON = {"text": "Dobar dan svima ovo je test", "word_count": 6, "vtt": "WEBVTT", "transcription_info": {"language": "bosnian", "language_probability": 0.97, "duration": 8.0},
-  "words": [{"word": w, "start": 0.3 + 0.35 * i, "end": 0.6 + 0.35 * i} for i, w in enumerate("Dobar dan svima ovo je test".split())]}
+ASR_WORDS = [{"word": w, "start": round(0.3 + 0.35 * i, 2), "end": round(0.6 + 0.35 * i, 2)} for i, w in enumerate("Dobar dan svima ovo je test".split())]
+def cf_answer(ws, lang="bosnian"):
+    """The answer in the shape Cloudflare Whisper really has: the word times are inside the segments, there is no `words` at the top
+    (an earlier version of this mock had them at the top, which hid a bug: the page then spread the words evenly over the piece)."""
+    segs = []
+    for k in range(0, len(ws), 5):
+        part = ws[k:k + 5]
+        segs.append({"start": part[0]["start"], "end": part[-1]["end"], "text": " " + " ".join(w["word"] for w in part), "words": part, "word_count": len(part)})
+    return {"transcription_info": {"language": lang, "language_probability": 0.97, "duration": 8.0}, "text": " " + " ".join(w["word"] for w in ws), "word_count": len(ws), "vtt": "WEBVTT", "segments": segs}
+ASR_JSON = cf_answer(ASR_WORDS)
 def asr_route(route, request):
     if request.method == "OPTIONS":
         route.fulfill(status=204, headers={**CORS, "access-control-allow-headers": "*", "access-control-allow-methods": "GET, POST, OPTIONS"}); return
@@ -59,7 +67,7 @@ def asr_route(route, request):
                 ws.append({"word": "Rečenica%d%s" % (k, "." if i == 4 else ""), "start": round(tt, 2), "end": round(tt + 0.4, 2)})
                 tt += 0.4 + (0.5 if i == 4 else 0)
             k += 1
-        j = dict(ASR_JSON); j["words"] = ws; j["text"] = " ".join(w["word"] for w in ws); j["word_count"] = len(ws)
+        j = cf_answer(ws)
         route.fulfill(status=200, content_type="application/json", headers=CORS, body=json.dumps(j)); return
     if STATE["asr"] == "shifted":
         # three sentences that are really spoken at 1-3 s, 5-8 s and 9-11 s (see the test file), reported 0.6 s too late
@@ -68,7 +76,7 @@ def asr_route(route, request):
             for i in range(4):
                 st = a + 0.6 + (b - a) * i / 4
                 ws.append({"word": "Rečenica%d%s" % (k, "." if i == 3 else ""), "start": round(st, 2), "end": round(st + (b - a) / 4 - 0.1, 2)})
-        j = dict(ASR_JSON); j["words"] = ws; j["text"] = " ".join(w["word"] for w in ws); j["word_count"] = len(ws)
+        j = cf_answer(ws)
         route.fulfill(status=200, content_type="application/json", headers=CORS, body=json.dumps(j)); return
     if STATE["asr"] == "down":
         route.fulfill(status=502, content_type="application/json", headers=CORS, body=json.dumps({"error": {"message": "Workers AI binding is missing"}})); return
@@ -1291,6 +1299,61 @@ with sync_playwright() as p:
     pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.move(x - 50, y, steps=6); pg.mouse.up(); time.sleep(0.6)
     t2 = tx()
     check("dd: the right edge of a title changes only its end", t2["t"] < t1["t"] - 0.2 and abs(t2["f"] - t1["f"]) < 1e-6, (t1, t2))
+    # ---- a caption stretched over its neighbours (like a clip in a video editor), and a caption moved between them
+    pg2 = run_clip("#nochrome")
+    S2 = lambda: pg2.evaluate("__ss.segs.map(g => [g.s, g.e, g.src, g.tr])")
+    tb = pg2.locator("#tl").bounding_box(); D2 = pg2.evaluate("__ss.video.dur")
+    dx = lambda t0, t1: (t1 - t0) / D2 * tb["width"]
+    n0 = S2(); texts0 = [g[2] for g in n0]
+    check("dd: four captions to start with", len(n0) == 4, n0)
+    def edge_drag(i, which, to_time, release=True):
+        h = pg2.locator("#tlBlocks .tlb.cap").nth(i).locator("i." + which).bounding_box(); x, y = ctr(h)
+        cur = n0[i][1] if which == "hr" else n0[i][0]
+        pg2.mouse.move(x, y); pg2.mouse.down(); pg2.mouse.move(x + dx(cur, to_time), y, steps=10)
+        if release: pg2.mouse.up(); time.sleep(0.7)
+    edge_drag(0, "hr", 3.5)
+    n1 = S2()
+    check("dd: stretching the end of a caption into the next one cuts the next one back, nothing is lost", len(n1) == 4 and abs(n1[0][1] - 3.5) < 0.12 and abs(n1[1][0] - n1[0][1]) < 0.02 and abs(n1[1][1] - n0[1][1]) < 1e-6 and [g[2] for g in n1] == texts0, n1)
+    pg2.click("#btnUndo"); time.sleep(0.5)
+    check("dd: Undo gives the neighbour its time back", S2() == n0, S2())
+    edge_drag(0, "hr", 6.5, release=False)
+    check("dd: while it is dragged over a whole caption, that one is marked as joining", pg2.locator("#tlBlocks .tlb.cap.merge").count() == 1, pg2.locator("#tlBlocks .tlb.cap.merge").count())
+    pg2.mouse.up(); time.sleep(0.8)
+    n2 = S2()
+    check("dd: covering a caption completely joins its text to the stretched one", len(n2) == 3 and texts0[0] in n2[0][2] and texts0[1] in n2[0][2] and n2[0][2].index(texts0[0]) < n2[0][2].index(texts0[1]) and abs(n2[0][1] - 6.5) < 0.12, n2)
+    check("dd: the translation of the covered caption is kept too", n0[1][3] in n2[0][3], n2)
+    check("dd: the caption after it is cut back to the new end", n2[1][0] >= n2[0][1] - 0.02 and n2[1][0] <= n0[2][0] + 6.5 - 5.66 + 1e-6 + 1, n2)
+    check("dd: a toast tells what happened", "Spojeno" in pg2.inner_text("#toast") or "Merged" in pg2.inner_text("#toast"), pg2.inner_text("#toast"))
+    pg2.click("#btnUndo"); time.sleep(0.5)
+    check("dd: Undo brings the covered caption back, with its text", S2() == n0, S2())
+    # Escape takes a drag back
+    edge_drag(0, "hr", 6.5, release=False)
+    pg2.keyboard.press("Escape"); time.sleep(0.6); pg2.mouse.up(); time.sleep(0.4)
+    check("dd: Escape during the drag takes it back", S2() == n0, S2())
+    check("dd: and nothing stays marked", pg2.locator("#tlBlocks .tlb.cap.merge").count() == 0)
+    # the start edge pulled partly over the caption before it only cuts that one back
+    edge_drag(1, "hl", 0.6)
+    n3 = S2()
+    check("dd: the start edge pulled partly over the caption before it cuts that one back", len(n3) == 4 and abs(n3[1][0] - 0.6) < 0.12 and abs(n3[0][1] - n3[1][0]) < 0.02 and [g[2] for g in n3] == texts0, n3)
+    pg2.click("#btnUndo"); time.sleep(0.5)
+    check("dd: Undo restores it", S2() == n0, S2())
+    # the start edge pulled over the whole caption before it covers it, its text goes in front
+    edge_drag(1, "hl", 0.05)
+    n3 = S2()
+    check("dd: the start edge pulled over the whole caption before it joins them, its text goes in front", len(n3) == 3 and n3[0][2].startswith(texts0[0]) and texts0[1] in n3[0][2] and n3[0][2].index(texts0[0]) < n3[0][2].index(texts0[1]) and n3[0][1] >= n0[1][1] - 0.03, n3)
+    pg2.click("#btnUndo"); time.sleep(0.5)
+    # a whole caption stops at its neighbours
+    b = pg2.locator("#tlBlocks .tlb.cap").nth(2).bounding_box(); x, y = ctr(b)
+    pg2.mouse.move(x, y); pg2.mouse.down(); pg2.mouse.move(x - dx(0, 6), y, steps=10); pg2.mouse.up(); time.sleep(0.7)
+    n4 = S2()
+    check("dd: moving a caption to the left stops where the one before it ends", len(n4) == 4 and abs(n4[2][0] - n0[1][1]) < 0.03 and abs((n4[2][1] - n4[2][0]) - (n0[2][1] - n0[2][0])) < 0.02 and [g[0] for g in n4][:2] == [n0[0][0], n0[1][0]], n4)
+    pg2.mouse.move(*ctr(pg2.locator("#tlBlocks .tlb.cap").nth(2).bounding_box())); 
+    b = pg2.locator("#tlBlocks .tlb.cap").nth(2).bounding_box(); x, y = ctr(b)
+    pg2.mouse.down(); pg2.mouse.move(x + dx(0, 6), y, steps=10); pg2.mouse.up(); time.sleep(0.7)
+    n5 = S2()
+    check("dd: moving it to the right stops where the next one starts", len(n5) == 4 and n5[2][1] <= n0[3][0] + 0.03 and n5[2][0] > n4[2][0] + 0.2, n5)
+    check("dd: no page errors while stretching", not [e for e in pg2.errors if not e.startswith("console:")], pg2.errors)
+    pg2.context.close()
     check("dd: no page errors while dragging", not [e for e in pg.errors if not e.startswith("console:")], pg.errors)
     pg.context.close()
     STATE["asr"] = "ok"

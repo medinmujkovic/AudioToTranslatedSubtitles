@@ -89,5 +89,10 @@ Ako `/api/health` nije dostupan (stariji raspored), stranica traži odvojene Wor
 ## Poznate granice
 
 * Zaglavlje `Origin` se može lažirati van preglednika, pa Worker ne štiti dnevnu količinu od odlučnog zlonamjernika.
+* Cloudflareov odgovor nema `words` na vrhu, vremena riječi su u `segments[].words`. `A.partWords` čita oboje (prvo `words`, zatim riječi iz segmenata, zatim raspoređuje tekst segmenta po trajanju, zatim cijeli tekst). Zato testni lažni odgovor ima oblik pravog (`cf_answer`). Nije provjereno protiv tvog Workera uživo.
 * Nije provjereno u stvarnom radu: prihvata li Cloudflare model `initial_prompt`, vraća li jezik, i tačnost za bosanski. Provjerava se pokusnim klipom.
 * Prevod preko Googleove adrese `translate.googleapis.com/translate_a/single?client=gtx` je neslužbena adresa bez jamstva da će raditi. Rezerve su MyMemory i Gemini.
+
+## Povlačenje titlova preko susjednih
+
+`Cap.coverPlan` računa šta rub koji se povlači radi sa susjedima (skraćuje ih do najmanje 0,2 s, a ono što pokrije u cijelosti označi za spajanje), `Cap.mergeCovered` pri otpuštanju spaja tekstove i prijevode po redoslijedu, a `Cap.moveRange` ograničava pomjeranje cijelog bloka na prostor između susjeda. Cijela radnja je jedan korak u historiji (Ctrl+Z), Esc vraća stanje prije povlačenja.

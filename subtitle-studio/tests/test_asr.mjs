@@ -46,6 +46,20 @@ let w = A.partWords({ words: [{ word: " dobar", start: 0.1, end: 0.5 }, { word: 
 ok("words moved to the time of the whole sound, empty ones dropped", w.length === 2 && Math.abs(w[0].s - 10.1) < 1e-9 && w[1].w === "dan", JSON.stringify(w));
 w = A.partWords({ text: "jedan dva tri četiri" }, 5, 4);
 ok("no word times: spread evenly", w.length === 4 && Math.abs(w[1].s - 6) < 1e-9 && Math.abs(w[3].e - 9) < 1e-9, JSON.stringify(w));
+// the real answer of Cloudflare Whisper: word times inside the segments, no `words` at the top
+const cf = { text: " Prva rečenica. Druga rečenica.", word_count: 4, transcription_info: { language: "bosnian" }, segments: [
+  { start: 2.5, end: 5.6, text: " Prva rečenica.", words: [{ word: " Prva", start: 2.54, end: 3.1 }, { word: " rečenica.", start: 3.4, end: 5.66 }] },
+  { start: 20, end: 24, text: " Druga rečenica.", words: [{ word: " Druga", start: 20.2, end: 21 }, { word: " rečenica.", start: 21.5, end: 23.9 }] }] };
+w = A.partWords(cf, 40, 40);
+ok("word times inside segments are used (not spread over the piece)", w.length === 4 && Math.abs(w[0].s - 42.54) < 1e-9 && Math.abs(w[2].s - 60.2) < 1e-9 && Math.abs(w[3].e - 63.9) < 1e-9, JSON.stringify(w));
+w = A.partWords({ text: "a b c d", segments: [{ start: 1, end: 3, text: " a b" }, { start: 10, end: 12, text: " c d" }] }, 0, 40);
+ok("a segment without word times: its words stay inside its own time", w.length === 4 && w[0].s === 1 && w[1].e === 3 && w[2].s === 10 && w[3].e === 12, JSON.stringify(w));
+w = A.partWords({ segments: [{ start: 0, end: 2, text: " a", words: [{ word: "a", start: 0.5, end: 1 }] }, { start: 5, end: 7, text: " b c" }] }, 0, 40);
+ok("a mix: segments with and without word times", w.length === 3 && w[0].s === 0.5 && w[1].s === 5 && w[2].e === 7, JSON.stringify(w));
+w = A.partWords({ words: [{ word: "x", start: 1, end: 2 }], segments: [{ start: 9, end: 10, text: " y", words: [{ word: "y", start: 9, end: 10 }] }] }, 0, 40);
+ok("words at the top win when both exist", w.length === 1 && w[0].w === "x");
+w = A.partWords({ segments: [{ start: 3, end: 3, text: " broken" }, { text: " no times" }], text: "broken no times" }, 0, 6);
+ok("segments with no usable times fall back to an even spread of the text", w.length === 3 && Math.abs(w[1].s - 2) < 1e-9, JSON.stringify(w));
 ok("nothing in the answer", A.partWords({}, 0, 3).length === 0 && A.partWords(null, 0, 3).length === 0);
 
 // language of an answer

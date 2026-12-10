@@ -45,14 +45,27 @@ export function glossaryPrompt(text, maxChars = 200) {
   return out.join(", ");
 }
 
-// Words of one answer ({word,start,end} for both Groq and Cloudflare), with times moved by `off` seconds to the time of the whole sound.
-// When the answer has no word times, the words of its text are spread evenly over the piece (`len` seconds).
+// Words of one answer, with times moved by `off` seconds to the time of the whole sound. Where the times are found:
+//   1. `words` at the top of the answer (Groq, with word times asked for): [{word,start,end}]
+//   2. `segments[].words` (Cloudflare Whisper puts the word times inside each segment, there is no `words` at the top)
+//   3. a segment without word times: the words of its text are spread over the time of that segment only
+//   4. no times at all: the words of the text are spread evenly over the piece (`len` seconds), which is the worst case
+const wordOf = w => ({ w: w.word ?? w.w ?? w.text, s: +w.start, e: +w.end });
+const okWord = w => Number.isFinite(w.s) && Number.isFinite(w.e) && String(w.w ?? "").trim();
+function spread(text, s, e) {
+  const ws = String(text || "").split(/\s+/).filter(Boolean), d = (e - s) / Math.max(1, ws.length);
+  return ws.map((w, k) => ({ w, s: s + k * d, e: s + (k + 1) * d }));
+}
 export function partWords(res, off, len) {
-  let words = ((res && res.words) || []).map(w => ({ w: w.word ?? w.w, s: +w.start, e: +w.end })).filter(w => Number.isFinite(w.s) && Number.isFinite(w.e) && String(w.w ?? "").trim());
-  if (!words.length && res && res.text) {
-    const ws = String(res.text).split(/\s+/).filter(Boolean), d = len / Math.max(1, ws.length);
-    ws.forEach((w, k) => words.push({ w, s: k * d, e: (k + 1) * d }));
+  let words = ((res && res.words) || []).map(wordOf).filter(okWord);
+  if (!words.length && res && Array.isArray(res.segments)) {
+    for (const g of res.segments) {
+      const own = (Array.isArray(g.words) ? g.words : []).map(wordOf).filter(okWord);
+      if (own.length) words.push(...own);
+      else if (g.text && Number.isFinite(+g.start) && Number.isFinite(+g.end) && +g.end > +g.start) words.push(...spread(g.text, +g.start, +g.end));
+    }
   }
+  if (!words.length && res && res.text) words = spread(res.text, 0, len);
   return words.map(w => ({ w: w.w, s: w.s + off, e: w.e + off }));
 }
 
