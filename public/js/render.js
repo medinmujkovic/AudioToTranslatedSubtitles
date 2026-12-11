@@ -3,7 +3,8 @@
 // The identity scene (original format, full box, no texts) keeps the older path, so old exports stay identical.
 // Caption layout rules follow the ASS file of the desktop version.
 
-import { isIdentity, boxRect, cropRect, textVisible, wrapLines, filterCss, kbScale, vidAnim, shakeAt, textOut } from "./scene.js";
+import { drawElement, elementSize } from "./stickers.js";
+import { isIdentity, boxRect, cropRect, textVisible, wrapLines, filterCss, kbScale, vidAnim, shakeAt, textOut, punchAt, glitchAt } from "./scene.js";
 
 export const PADX = 0.45, PADY = 0.2, RAD = 0.32;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -45,6 +46,12 @@ export function animState(kind, rel, dur, H) {
     case "down": return { a: fad(0.12, 0.10), sc: 1, dy: lerp(-H * 0.025, 0, rel / 0.18) };
     case "karaoke": return { a: fad(0.08, 0.08), sc: 1, dy: 0 };
     case "type": return { a: fad(0.04, 0.10), sc: 1, dy: 0 };
+    // slam: comes from big and hits its place with a small overshoot
+    case "slam": return { a: fad(0.05, 0.10), sc: rel < 0.16 ? lerp(2.2, 0.92, rel / 0.16) : lerp(0.92, 1, (rel - 0.16) / 0.12), dy: 0 };
+    // shake: a short shake when it appears
+    case "shake": { const k = Math.max(0, 1 - rel / 0.45); return { a: fad(0.05, 0.10), sc: 1, dy: 0, dx: Math.sin(rel * 70) * H * 0.008 * k }; }
+    // rise: rises from below with a soft bounce
+    case "rise": { const f = clamp(rel / 0.32, 0, 1), e = 1 + 2.2 * Math.pow(f - 1, 3) + 1.2 * Math.pow(f - 1, 2); return { a: fad(0.14, 0.10), sc: 1, dy: (1 - e) * H * 0.06 }; }
     default: return { a: 1, sc: 1, dy: 0 };
   }
 }
@@ -142,7 +149,7 @@ export function drawCaption(ctx, W, H, cue, t, st, anchor) {
     ctx.fill();
   }
   ctx.globalAlpha = an.a;
-  ctx.translate(cx, cy + an.dy); ctx.scale(an.sc, an.sc);
+  ctx.translate(cx + (an.dx || 0), cy + an.dy); ctx.scale(an.sc, an.sc);
   const top = -textH / 2, o = Math.max(0, num(st.outline)) * k, sh = Math.max(0, num(st.shadow)) * k;
   // when a word starts: the real time of the spoken word (cue.wt, absolute seconds) or an estimate from the word lengths
   const starts = kara ? karaokeStarts(lines) : null, wt = kara && Array.isArray(cue.wt) && cue.wt.length === lines.join(" ").split(/\s+/).filter(Boolean).length ? cue.wt : null;
@@ -255,7 +262,18 @@ export function mapAnchor(anchor, r, W, H) {
 }
 
 // One text layer (a title on the picture). Same look rules as the captions: outline, box, animation.
-export function drawTextLayer(ctx, W, H, l, t) {
+export function drawTextLayer(ctx, W, H, l, t, state) {
+  if (l.kind === "sticker" || l.kind === "image") {
+    // an element: placed and animated like a title, drawn by stickers.js
+    if (!textVisible(l, t) || (l.kind === "image" && !l.img)) return;
+    const { h } = elementSize(ctx, l, W, H), rel = t - (l.from || 0), life = l.to == null ? Infinity : l.to - (l.from || 0);
+    const an = { ...animState(l.anim, rel, 1e9, H) }, ex = textOut(l, t); an.a *= ex.a; an.sc *= ex.sc; an.dy += ex.dy * H;
+    const cx = clamp(l.x * W, 0, W), cy = clamp(l.y * H, h / 2, H - h / 2);
+    const st = state || {}, p = st.dur > 0 ? (t - num(st.kbFrom, 0)) / st.dur : 0;
+    ctx.save(); ctx.globalAlpha = clamp(an.a, 0, 1); ctx.translate(cx + (an.dx || 0), cy + an.dy); ctx.scale(an.sc, an.sc);
+    drawElement(ctx, l, W, H, rel, life, p, l.lang);
+    ctx.restore(); return;
+  }
   if (!String(l.text || "").trim() || !textVisible(l, t)) return;
   const fs = Math.max(8, Math.round(H * num(l.size, 5) / 100)), k = H / 1920;
   const em = fs / cellRatio(ctx, l.font);
@@ -301,7 +319,7 @@ function drawSceneFrame(ctx, W, H, video, t, state) {
   if (sc.hideVideo || picOff) {             // the video is hidden, only its sound is used
     ctx.restore();
     drawOverlays(ctx, W, H, sc.fx, t);
-    for (const l of sc.texts || []) drawTextLayer(ctx, W, H, l, t);
+    for (const l of sc.texts || []) drawTextLayer(ctx, W, H, l, t, state);
     return r;
   }
   // the picture of the video, cropped, goes on its own canvas first: cover-ups (also the blurred ones) then work on what the box shows
@@ -325,22 +343,59 @@ function drawSceneFrame(ctx, W, H, video, t, state) {
   }
   // the picture's own in and out animation (times count from the start of the clip or its picture range) and the shake
   const fx = sc.fx || {}, t0 = state.vr ? state.vr[0] : num(state.kbFrom, 0), t1 = state.vr ? state.vr[1] : t0 + num(state.dur, 0);
-  const va = vidAnim(fx, t - t0, t1 - t0), [shx, shy] = shakeAt(fx.shake, t);
+  const va = vidAnim(fx, t - t0, t1 - t0), [shx, shy] = shakeAt(fx.shake, t), pz = punchAt(fx.punch, t, state.capStarts);
   const cx = r.x + r.w / 2 + (va.dx + shx) * W, cy = r.y + r.h / 2 + (va.dy + shy) * H;
-  ctx.translate(cx, cy); ctx.scale(va.sc, va.sc); ctx.translate(-r.w / 2, -r.h / 2);
+  ctx.translate(cx, cy); ctx.scale(va.sc * pz, va.sc * pz); ctx.translate(-r.w / 2, -r.h / 2);
   ctx.globalAlpha = va.a;
   if (va.blur > 0.3 && "filter" in ctx) ctx.filter = `blur(${va.blur.toFixed(1)}px)`;
   if (r.r > 0) { roundRect(ctx, 0, 0, r.w, r.h, r.r); ctx.clip(); }
   ctx.drawImage(pic, 0, 0);
   ctx.restore();
+  drawGlitch(ctx, W, H, r, fx, t);
   drawOverlays(ctx, W, H, fx, t);
-  for (const l of sc.texts || []) drawTextLayer(ctx, W, H, l, t);
+  for (const l of sc.texts || []) drawTextLayer(ctx, W, H, l, t, state);
   return r;
 }
-// Vignette (darker edges) and film grain over the whole frame, under the titles and the captions
+// Glitch: in short bursts the picture splits into colour copies and a few strips slide sideways
+function drawGlitch(ctx, W, H, r, fx, t) {
+  const g = glitchAt(fx && fx.glitch, t); if (!g) return;
+  const off = Math.round(W * 0.012 * g) || 1, cv = ctx.canvas;
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = 0.35 * g;
+  if ("filter" in ctx) ctx.filter = "sepia(1) saturate(6) hue-rotate(-50deg)";
+  ctx.drawImage(cv, r.x, r.y, r.w, r.h, r.x + off, r.y, r.w, r.h);
+  if ("filter" in ctx) ctx.filter = "sepia(1) saturate(6) hue-rotate(150deg)";
+  ctx.drawImage(cv, r.x, r.y, r.w, r.h, r.x - off, r.y, r.w, r.h);
+  ctx.restore();
+  ctx.save();
+  const n = 3 + Math.floor(g * 4);
+  for (let i = 0; i < n; i++) {
+    const seed = Math.abs(Math.sin((Math.floor(t * 12) + 1) * (i + 3) * 78.233)) % 1;
+    const y = r.y + seed * r.h, h = Math.max(2, r.h * (0.02 + 0.05 * ((seed * 7) % 1))), dx = (seed - 0.5) * W * 0.08 * g;
+    ctx.drawImage(cv, r.x, y, r.w, h, r.x + dx, y, r.w, h);
+  }
+  ctx.restore();
+}
+// Vignette (darker edges), film grain, VHS lines, light leak and cinema bars over the whole frame, under the titles and the captions
 let grainTile = null;
 function drawOverlays(ctx, W, H, fx, t) {
   if (!fx) return;
+  if (fx.vhs > 0) {               // VHS: thin dark lines, a soft rolling band and a little colour bleed
+    ctx.save(); ctx.globalAlpha = 0.18 * fx.vhs; ctx.fillStyle = "#000";
+    const step = Math.max(2, Math.round(H / 240));
+    for (let y = 0; y < H; y += step * 2) ctx.fillRect(0, y, W, step);
+    const band = ((t * 0.15) % 1) * (H + 120) - 60;
+    const gr = ctx.createLinearGradient(0, band - 40, 0, band + 40); gr.addColorStop(0, "rgba(255,255,255,0)"); gr.addColorStop(0.5, `rgba(255,255,255,${0.35 * fx.vhs})`); gr.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.globalAlpha = 1; ctx.fillStyle = gr; ctx.fillRect(0, band - 40, W, 80);
+    ctx.globalCompositeOperation = "screen"; ctx.globalAlpha = 0.12 * fx.vhs; ctx.drawImage(ctx.canvas, Math.max(1, W * 0.004), 0);
+    ctx.restore();
+  }
+  if (fx.leak > 0) {              // light leak: a warm glow that drifts across one side
+    const x = W * (0.5 + 0.45 * Math.sin(t * 0.35)), y = H * (0.3 + 0.2 * Math.cos(t * 0.27));
+    const g = ctx.createRadialGradient(x, y, 0, x, y, Math.max(W, H) * 0.7);
+    g.addColorStop(0, `rgba(255,170,80,${0.55 * fx.leak})`); g.addColorStop(0.45, `rgba(255,80,120,${0.25 * fx.leak})`); g.addColorStop(1, "rgba(255,80,120,0)");
+    ctx.save(); ctx.globalCompositeOperation = "screen"; ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); ctx.restore();
+  }
   if (fx.vignette > 0) {
     const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.32, W / 2, H / 2, Math.hypot(W, H) / 2);
     g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, `rgba(0,0,0,${(0.75 * fx.vignette).toFixed(3)})`);
@@ -357,6 +412,10 @@ function drawOverlays(ctx, W, H, fx, t) {
     ctx.translate(-ox, -oy);
     ctx.fillStyle = ctx.createPattern(grainTile, "repeat"); ctx.fillRect(0, 0, W + 192, H + 192);
     ctx.restore();
+  }
+  if (fx.bars) {                  // cinema bars: a wide frame becomes 2.39:1; a tall or square frame gets thin bars (a tenth of the height each)
+    const bh = W / H >= 1.2 ? Math.max(H * 0.06, (H - W / 2.39) / 2) : H * 0.09;
+    ctx.save(); ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, bh); ctx.fillRect(0, H - bh, W, bh); ctx.restore();
   }
 }
 

@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="css/styles.css"></head>
 <body>
 <header>
-  <button class="brand" id="brandHome" data-it="homeTip"><span class="logo" data-ic="cc" data-ic-size="17"></span>Subtitle Studio</button>
+  <button class="brand" id="brandHome" data-it="homeTip"><span class="logo" data-ic="cc" data-ic-size="17"></span><span class="bn">Subtitle <em>Studio</em></span></button>
   <div class="fname" id="fileName"></div>
   <ol id="steps" aria-label="Steps">
     <li data-step="1"><button class="stepb" id="stepOpen"><span class="sn">1</span><b data-i="step1"></b></button></li>
@@ -63,6 +63,7 @@
 </section>
 
 <section id="clipsView" hidden>
+  <ol class="cvsteps" id="cvSteps"><li><b>1</b><span data-i="cvS1"></span></li><li><b>2</b><span data-i="cvS2"></span></li><li><b>3</b><span data-i="cvS3"></span></li></ol>
   <div class="cwrap">
     <div class="cleft">
       <h2 id="cvTitle"></h2>
@@ -94,10 +95,10 @@
       <div class="cfilters" id="cFilters">
         <div class="seg sm" id="cfLen"><button class="on" data-l="all" data-i="cfAll"></button><button data-l="s" data-i="cfShort"></button><button data-l="m" data-i="cfMid"></button><button data-l="l" data-i="cfLong"></button></div>
         <div class="seg sm" id="cfShow"><button class="on" data-w="all" data-i="cfAllC"></button><button data-w="new" data-i="cfNew"></button><button data-w="text" data-i="cfText"></button></div>
-        <label class="chk sm"><input type="checkbox" id="cSort"> <span data-i="sortTime"></span></label>
+        <label class="chk sm"><input type="checkbox" id="cSort" checked> <span data-i="sortTime"></span></label>
         <input type="search" id="cfQ" data-iph="cfQ" class="cfq">
       </div>
-      <div class="cstripwrap" id="cstripWrap" hidden><div class="mu small" data-i="stripNote"></div><div class="cstrip" id="cstrip"></div></div>
+      <div class="cstripwrap" id="cstripWrap" hidden><div class="mu small" data-i="stripNote"></div><div class="cstrip" id="cstrip"><b class="cstrip-ph" id="cstripPh"></b></div></div>
       <div id="candEmpty" class="mu" data-i="noSuggestions"></div>
       <div id="cands"></div>
       <div class="batchbar" id="batchBar" hidden><span id="batchN"></span><button class="btn sm" id="batchAll" data-i="batchAll"></button><span class="spacer"></span><button class="btn primary" id="batchGo" data-ic="files"><span data-i="batchGo"></span></button></div>
@@ -110,6 +111,7 @@
     <button data-tab="lines" class="on" data-ic="cc" data-ic-size="20"><span data-i="tabCaptions"></span></button>
     <button data-tab="text" data-ic="text" data-ic-size="20"><span data-i="tabTitles"></span></button>
     <button data-tab="frame" data-ic="film" data-ic-size="20"><span data-i="tabVideo"></span></button>
+    <button data-tab="elements" data-ic="star" data-ic-size="20"><span data-i="tabEl"></span></button>
     <button data-tab="fx" data-ic="fx" data-ic-size="20"><span data-i="tabFx"></span></button>
     <button data-tab="audio" data-ic="music" data-ic-size="20"><span data-i="tabAudio"></span></button>
     <button data-tab="bg" data-ic="image" data-ic-size="20"><span data-i="tabBg"></span></button>
@@ -132,7 +134,7 @@
       </span>
     </div>
     <div id="stageRow">
-    <div id="stageWrap">
+    <div id="stageWrap"><div class="hidbadge" id="hiddenBadge" hidden><span data-ic="eyeoff" data-ic-size="14"></span><span data-i="hiddenBadge"></span></div>
       <div id="stage">
         <video id="vid" playsinline preload="auto"></video>
         <canvas id="pvc"></canvas>
@@ -176,8 +178,9 @@
       <span class="tlzoom"><button class="ib sm" id="tlZoomOut" data-ic="zoomout" data-ia="zoomOut"></button><input data-nf="0" hidden type="range" id="tlZoom" min="1" max="8" step="0.25" value="1" aria-label="Zoom"><span class="zv" id="tlZoomV">100%</span><button class="ib sm" id="tlZoomIn" data-ic="zoomin" data-ia="zoomIn"></button></span>
     </div>
     <div class="tlwrap">
-      <div class="tllabels"><div class="lr"></div><div class="lw" data-i="tlWave"></div><div class="lp" data-i="tlPic"></div><div class="la" data-i="tlAud"></div><div class="lc" data-i="tlCaps"></div><div class="lv" data-i="tlCovers"></div><div class="lt" data-i="tlTexts"></div></div>
-      <div class="tlscroll" id="tlScroll"><div id="tl"><canvas id="wave"></canvas><div id="trimL" class="trimsh" hidden></div><div id="trimR" class="trimsh" hidden></div><div id="ruler"></div><div id="tlBlocks"></div><div id="trimFrame" hidden></div><i id="hIn" class="thandle" data-it="hInTip"></i><i id="hOut" class="thandle" data-it="hOutTip"></i><div id="cutsLayer"></div><div id="cutSel" hidden><span class="cutbar"><b id="cutSelLen"></b><button class="cutgo" id="cutGo" data-ic="cut" data-ic-size="14"><span data-i="cutGo"></span></button><button class="cutno" id="cutCancel" data-ic="zoomout" data-ic-size="12" data-ia="cancel"></button></span></div><div id="tlHead"></div><div id="tlTip" hidden></div></div></div>
+      <div class="tllabels"><div class="lr"></div><div class="lw" data-i="tlWave"></div><div class="lp"><span data-i="tlPic"></span><button class="lpeye" id="tlEye" data-ic="eye" data-ic-size="13" data-it="hideVidL"></button></div><div class="la"><span data-i="tlAud"></span></div><div class="lc" data-i="tlCaps"></div><div class="lv" data-i="tlCovers"></div><div class="lt" data-i="tlTexts"></div></div>
+      <div class="tlmini" id="tlMini" hidden><span class="mm-t" id="mmText"></span><div class="mm-bar" id="mmBar"><i class="mm-win" id="mmWin"></i><i class="mm-clip" id="mmClip"></i></div></div>
+      <div class="tlscroll" id="tlScroll"><div id="tl"><canvas id="wave"></canvas><canvas id="tlFilm"></canvas><canvas id="tlAudWave"></canvas><div id="trimL" class="trimsh" hidden></div><div id="trimR" class="trimsh" hidden></div><div id="ruler"></div><div id="tlBlocks"></div><div id="trimFrame" hidden><span class="tf-lab" id="tfLab"></span></div><i id="hIn" class="thandle" data-it="hInTip"></i><i id="hOut" class="thandle" data-it="hOutTip"></i><div id="cutsLayer"></div><div id="cutSel" hidden><span class="cutbar"><b id="cutSelLen"></b><button class="cutgo" id="cutGo" data-ic="cut" data-ic-size="14"><span data-i="cutGo"></span></button><button class="cutno" id="cutCancel" data-ic="zoomout" data-ic-size="12" data-ia="cancel"></button></span></div><div id="tlHead"></div><div id="tlTip" hidden></div></div></div>
     </div>
     <div class="mu small" id="tlHint" data-i="tlHint"></div>
   </div>
@@ -186,7 +189,7 @@
     <div class="capseg tabs" id="capSeg"><button data-tab="lines" class="on" data-ic="list"><span data-i="segList"></span></button><button data-tab="look" data-ic="palette"><span data-i="segLook"></span></button></div>
     <div class="panel" id="p-frame" hidden>
       <div class="phead"><h2 data-i="tabVideo"></h2><p data-i="videoDesc"></p></div>
-      <label class="chk hidevid"><input type="checkbox" id="hideVid"> <span><b data-i="hideVidL"></b><br><span class="mu small" data-i="hideVidD"></span></span></label>
+      <label class="hidecard" id="hideCard"><input type="checkbox" id="hideVid"><span class="hc-ic" id="hideIc"></span><span class="hc-t"><b id="hideTitle"></b><span class="mu small" data-i="hideVidD"></span></span><span class="hc-sw"><i></i></span></label>
       <details class="acc" open data-acc="format"><summary><i class="dot dv"></i><span data-i="accFormat"></span><em id="accFormatV"></em></summary>
         <div class="accb">
           <div class="fmtcards" id="fmtSeg"><button data-f="original"><i class="ar" style="--ar:16/9"></i><span data-i="fmOriginal"></span></button><button data-f="9:16"><i class="ar" style="--ar:9/16"></i><span>9:16</span><em data-i="fmTag916"></em></button><button data-f="1:1"><i class="ar" style="--ar:1/1"></i><span>1:1</span><em data-i="fmTag11"></em></button><button data-f="4:5"><i class="ar" style="--ar:4/5"></i><span>4:5</span><em data-i="fmTag45"></em></button><button data-f="16:9"><i class="ar" style="--ar:16/9"></i><span>16:9</span><em data-i="fmTag169"></em></button></div>
@@ -229,13 +232,13 @@
           <div id="txList" class="chips"></div>
           <button class="act" id="txAdd" data-ic="plus"><span data-i="txAdd"></span></button>
           <div id="txProps" class="grp" hidden>
-            <div class="grp"><label data-i="txText"></label><textarea id="txText" rows="2" maxlength="300"></textarea></div>
-            <div class="two grp"><div><label data-i="font"></label><input type="text" id="txFont" list="fontList"></div><div><label><span data-i="textSize"></span> <b id="txSizeV"></b></label><input type="range" id="txSize" min="1" max="12" step="0.1"></div></div>
+            <div class="grp txtext"><label data-i="txText"></label><textarea id="txText" rows="2" maxlength="300"></textarea></div>
+            <div class="two grp"><div class="txonly"><label data-i="font"></label><input type="text" id="txFont" list="fontList"></div><div><label><span data-i="textSize"></span> <b id="txSizeV"></b></label><input type="range" id="txSize" min="1" max="12" step="0.1"></div></div>
             <div class="two grp"><div><label data-i="textColor"></label><input type="color" id="txColor"></div><div><label data-i="outColor"></label><input type="color" id="txOutC"></div></div>
-            <div class="grp"><label><span data-i="outWidth"></span> <b id="txOutV"></b></label><input type="range" id="txOut" min="0" max="10" step="1"></div>
-            <div class="grp"><label class="chk"><input type="checkbox" id="txBox"> <span data-i="showBox"></span></label></div>
-            <div class="two grp" id="txBoxW"><div><label data-i="boxColor"></label><input type="color" id="txBoxC"></div><div><label><span data-i="boxOpacity"></span> <b id="txBoxOV"></b></label><input type="range" id="txBoxO" min="0" max="1" step="0.05"></div></div>
-            <div class="grp"><label data-i="txAnimIn"></label><div class="tiles ttiles" id="txAnimT"></div><label data-i="txAnimOut" style="margin-top:8px"></label><div class="tiles ttiles" id="txOutT"></div><select id="txOutA" hidden><option value="none"></option><option value="fade"></option><option value="pop"></option><option value="zoom"></option><option value="slide"></option><option value="down"></option></select><select id="txAnim" hidden><option value="none" data-i="anNone"></option><option value="fade" data-i="anFade"></option><option value="pop" data-i="anPop"></option><option value="bounce" data-i="anBounce"></option><option value="zoom" data-i="anZoom"></option><option value="slide" data-i="anSlide"></option><option value="down" data-i="anDown"></option><option value="type" data-i="anType"></option></select><div class="mu small" data-i="anHint"></div></div>
+            <div class="grp txonly"><label><span data-i="outWidth"></span> <b id="txOutV"></b></label><input type="range" id="txOut" min="0" max="10" step="1"></div>
+            <div class="grp txonly"><label class="chk"><input type="checkbox" id="txBox"> <span data-i="showBox"></span></label></div>
+            <div class="two grp txonly" id="txBoxW"><div><label data-i="boxColor"></label><input type="color" id="txBoxC"></div><div><label><span data-i="boxOpacity"></span> <b id="txBoxOV"></b></label><input type="range" id="txBoxO" min="0" max="1" step="0.05"></div></div>
+            <div class="grp"><label data-i="txAnimIn"></label><div class="tiles ttiles" id="txAnimT"></div><label data-i="txAnimOut" style="margin-top:8px"></label><div class="tiles ttiles" id="txOutT"></div><select id="txOutA" hidden><option value="none"></option><option value="fade"></option><option value="pop"></option><option value="zoom"></option><option value="slide"></option><option value="down"></option></select><select id="txAnim" hidden><option value="none" data-i="anNone"></option><option value="fade" data-i="anFade"></option><option value="pop" data-i="anPop"></option><option value="bounce" data-i="anBounce"></option><option value="zoom" data-i="anZoom"></option><option value="slide" data-i="anSlide"></option><option value="down" data-i="anDown"></option><option value="type" data-i="anType"></option><option value="slam" data-i="an2Slam"></option><option value="shake" data-i="an2Shake"></option><option value="rise" data-i="an2Rise"></option></select><div class="mu small" data-i="anHint"></div></div>
             <div class="grp"><label class="chk"><input type="checkbox" id="txWhole"> <span data-i="wholeVideo"></span></label></div>
             <div class="two grp" id="txTimeW"><div><label data-i="fromS"></label><input type="number" id="txFrom" step="any" min="0"><button class="mini" id="txFromNow" style="margin-top:4px" data-i="usePlayhead"></button></div><div><label data-i="toS"></label><input type="number" id="txTo" step="any" min="0"><button class="mini" id="txToNow" style="margin-top:4px" data-i="usePlayhead"></button></div></div>
             <button class="act bad bad" id="txDel" data-ic="trash"><span data-i="txDel"></span></button>
@@ -268,11 +271,24 @@
       <div class="sec"><h3 data-i="fxVin"></h3><p data-i="fxVinD"></p><div class="tiles vtiles" id="fxVin"></div></div>
       <div class="sec"><h3 data-i="fxVout"></h3><div class="tiles vtiles" id="fxVout"></div>
         <div class="grp"><label><span data-i="fxVdur"></span> <b id="fxVdurV"></b></label><input type="range" id="fxVdur" min="0.2" max="2" step="0.1"></div></div>
+      <div class="sec"><h3 data-i="fxEffects"></h3><p data-i="fxEffectsD"></p>
+        <div class="grp"><label><span data-i="fxPunch"></span> <b id="fxPunchV"></b></label><input type="range" id="fxPunch" min="0" max="1" step="0.05"></div>
+        <div class="grp"><label><span data-i="fxGlitch"></span> <b id="fxGlitchV"></b></label><input type="range" id="fxGlitch" min="0" max="1" step="0.05"></div>
+        <div class="grp"><label><span data-i="fxVhs"></span> <b id="fxVhsV"></b></label><input type="range" id="fxVhs" min="0" max="1" step="0.05"></div>
+        <div class="grp"><label><span data-i="fxLeak"></span> <b id="fxLeakV"></b></label><input type="range" id="fxLeak" min="0" max="1" step="0.05"></div>
+        <label class="chk grp"><input type="checkbox" id="fxBars"> <span data-i="fxBars"></span></label></div>
       <div class="sec"><h3 data-i="fxLook"></h3>
         <div class="grp"><label><span data-i="fxVig"></span> <b id="fxVigV"></b></label><input type="range" id="fxVig" min="0" max="1" step="0.05"></div>
         <div class="grp"><label><span data-i="fxGrain"></span> <b id="fxGrainV"></b></label><input type="range" id="fxGrain" min="0" max="1" step="0.05"></div>
         <div class="grp"><label><span data-i="fxShake"></span> <b id="fxShakeV"></b></label><input type="range" id="fxShake" min="0" max="1" step="0.05"></div></div>
 
+    </div>
+
+    <div class="panel" id="p-elements" hidden>
+      <div class="phead"><h2 data-i="tabEl"></h2><p data-i="elD"></p></div>
+      <div class="elgrid" id="elGrid"></div>
+      <div class="sec"><h3 data-i="elOwn"></h3><p class="mu small" data-i="elOwnD"></p>
+        <button class="act ai" id="elImgBtn" data-ic="image"><span data-i="elImgBtn"></span></button><input type="file" id="elImgIn" accept="image/png,image/jpeg,image/webp,image/gif" hidden></div>
     </div>
 
     <div class="panel" id="p-audio" hidden>
@@ -349,7 +365,7 @@
           <option value="none" data-i="anNone"></option><option value="fade" data-i="anFade"></option><option value="pop" data-i="anPop"></option>
           <option value="bounce" data-i="anBounce"></option><option value="zoom" data-i="anZoom"></option>
           <option value="slide" data-i="anSlide"></option><option value="down" data-i="anDown"></option>
-          <option value="karaoke" data-i="anKaraoke"></option><option value="words" data-i="anWords"></option><option value="boxhl" data-i="anBox"></option><option value="type" data-i="anType"></option></select></div></div>
+          <option value="karaoke" data-i="anKaraoke"></option><option value="words" data-i="anWords"></option><option value="boxhl" data-i="anBox"></option><option value="type" data-i="anType"></option><option value="slam" data-i="an2Slam"></option><option value="shake" data-i="an2Shake"></option><option value="rise" data-i="an2Rise"></option></select></div></div>
       <div class="sec"><h3 data-i="templates"></h3><p data-i="templatesD"></p>
         <div id="tplList" class="chips"></div>
         <button class="act" id="btnSaveTpl" data-ic="check"><span data-i="saveTpl"></span></button></div>
@@ -406,10 +422,6 @@
   <h2 id="busyText"></h2>
   <div class="bar"><div id="busyBar"></div></div>
   <div class="busytimes"><span id="busyEl"></span><span id="busyEta"></span></div>
-  <div class="mu small" id="busyHint"></div>
-  <div class="actions"><button class="btn" id="btnCancel" data-i="cancel"></button></div>
-</div></div>
-  <div class="mu small" id="busyPct"></div>
   <div class="mu small" id="busyHint"></div>
   <div class="actions"><button class="btn" id="btnCancel" data-i="cancel"></button></div>
 </div></div>
@@ -482,7 +494,7 @@
       </div>
     </div>
   </div>
-  <div class="actions"><span class="mu small ver" id="verLbl">Subtitle Studio 2.6 · 10. 12. 2026.</span><span class="spacer"></span><button class="btn primary" data-close="mdSettings" data-i="done"></button></div>
+  <div class="actions"><span class="mu small ver" id="verLbl">Subtitle Studio 2.7 · 11. 12. 2026.</span><span class="spacer"></span><button class="btn primary" data-close="mdSettings" data-i="done"></button></div>
 </div></div>
 
 <div class="overlay" id="mdSetup" hidden><div class="card setupcard">

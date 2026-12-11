@@ -699,6 +699,7 @@ with sync_playwright() as p:
     rate_prompt = [g["prompt"] for g in STATE["gem"] if '"number| score| title"' in g["prompt"]][0]
     check("smart + Gemini: the prompt carries the clip texts and the key goes in a header", "Rečenica" in rate_prompt and STATE["gem"][0]["key"] == "AIza_test", rate_prompt[:200])
     check("smart + Gemini: best score first", cands[0]["score"] == max(c["score"] for c in cands) and [c["rank"] for c in cands] == list(range(1, len(cands) + 1)) and cands[0]["score"] >= cands[-1]["score"], [(c["rank"], c.get("score")) for c in cands])
+    pg.uncheck("#cSort"); time.sleep(0.2)          # v27: the list is in time order by default; the best-first order is one click away
     titles = pg.locator("#cands .ctitle").all_inner_texts(); N = len(cands)
     check("smart + Gemini: the best title with its score first", titles[0] == "Naslov %d" % N and pg.locator("#cands .cscore").first.inner_text() == "%d/10" % N, (titles, pg.locator("#cands .cscore").all_inner_texts()))
     check("smart + Gemini: a title with markup is shown as plain text", titles[-1] == "iPrvi/i klip" and pg.locator("#cands i").count() == 0, titles)
@@ -1420,7 +1421,7 @@ with sync_playwright() as p:
     pg.click("#fxFilters [data-flt=warm]"); pg.click("#fxKb button[data-kb=in]")
     # v25: caption animations are in Captions > Look and animation, as 10 moving tiles
     pg.click("#rail [data-tab=lines]"); pg.click("#capSeg [data-tab=look]"); time.sleep(0.3)
-    check("e2e: Look and animation shows 10 caption animations", pg.locator("#fxAnims .tile").count() == 10, pg.locator("#fxAnims .tile").count())
+    check("v27: Look and animation shows 13 caption animations", pg.locator("#fxAnims .tile").count() == 13, pg.locator("#fxAnims .tile").count())
     pg.click("#fxAnims [data-anim=type]"); time.sleep(0.3)
     sc = pg.evaluate("__ss.scene.fx"); st_anim = pg.evaluate("__ss.style.anim")
     check("e2e: filter, camera move and typing animation are set", {k: sc[k] for k in ("filter", "amt", "kb")} == {"filter": "warm", "amt": 1, "kb": "in"} and st_anim == "type", (sc, st_anim))
@@ -1443,8 +1444,8 @@ with sync_playwright() as p:
     # ---- the editor: icon rail, toolbar, shortcuts, right-click menus, captions lower than the app zone, background picture
     STATE["asr"] = "ok"
     pg = run_clip("#nochrome")
-    check("v26: the icon rail has seven panels (style is inside Captions, Sound is new) and only one is open", pg.locator("#rail button").count() == 7 and pg.locator(".right .panel:not([hidden])").count() == 1)
-    for tab in ("lines", "look", "text", "frame", "fx", "audio", "bg", "hide"):
+    check("v27: the icon rail has eight panels (Elements is new) and only one is open", pg.locator("#rail button").count() == 8 and pg.locator(".right .panel:not([hidden])").count() == 1)
+    for tab in ("lines", "look", "text", "elements", "frame", "fx", "audio", "bg", "hide"):
         pg.click(".tabs button[data-tab=%s]" % tab); time.sleep(0.15)
         if not pg.is_visible("#p-" + tab): check("v21: rail opens " + tab, False)
     check("v21: every rail button opens its panel", True)
@@ -1539,7 +1540,7 @@ with sync_playwright() as p:
     # the video hidden, only its sound kept: the picture is the background, the export still has sound
     pg.click("#bgSeg button[data-b=color]"); pg.fill("#bgCol", "#ff0000"); time.sleep(0.4)
     pg.click(".tabs button[data-tab=frame]"); time.sleep(0.2)
-    pg.check("#hideVid"); time.sleep(0.6)
+    pg.click("#hideCard"); time.sleep(0.6)
     cpx = pg.evaluate("(() => { const c = document.querySelector('#pvc'), d = c.getContext('2d').getImageData(Math.floor(c.width / 2), Math.floor(c.height / 2), 1, 1).data; return [d[0], d[1], d[2]]; })()")
     check("v22: with the video hidden the picture is the background (red in the middle)", pg.evaluate("__ss.scene.hideVideo") is True and cpx[0] > 200 and cpx[1] < 60 and cpx[2] < 60, cpx)
     check("v22: no handles for a hidden video", pg.locator("#sceneUi .bx.video").count() == 0)
@@ -1553,7 +1554,7 @@ with sync_playwright() as p:
     fr = subprocess.run(["ffmpeg", "-v", "error", "-ss", "3", "-i", outh, "-frames:v", "1", "-vf", "crop=2:2:iw/2:ih/2", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
     check("v22: the export of a hidden video has sound, and its picture is the background", "audio" in kinds and "video" in kinds and len(fr) >= 3 and fr[0] > 180 and fr[1] < 80, (kinds, list(fr[:3])))
     pg.click("#exResult [data-close=mdExport]")
-    pg.uncheck("#hideVid"); time.sleep(0.4)
+    pg.click("#hideCard"); time.sleep(0.4)
     check("v22: unchecking shows the video again", pg.evaluate("__ss.scene.hideVideo") is False and pg.locator("#sceneUi .bx.video").count() == 1)
     check("v21: no page errors in the new editor", not [e for e in pg.errors if not e.startswith("console:")], pg.errors)
     pg.context.close()
@@ -1688,6 +1689,67 @@ with sync_playwright() as p:
     check("v26: the length filter (30 to 60 s) hides both short suggestions and says so", pg.locator("#cands .cand").count() == 0 and pg.is_visible("#candEmpty"))
     pg.click("#cfLen [data-l=all]"); time.sleep(0.2)
     check("v26: All lengths shows both again", pg.locator("#cands .cand").count() == 2)
+    pg.context.close()
+    # ---- v27: no stray Cancel button, one settings size, the same Cloudflare numbers, Back logic, clip place, fades on the timeline, elements, effects, clip choice
+    STATE["asr"] = "ok"
+    pg = new_page()
+    pg.mouse.wheel(0, 3000); time.sleep(0.3)
+    check("v27: no Cancel button shows outside the working window", pg.locator("#btnCancel").count() == 1 and not pg.is_visible("#btnCancel"))
+    pg.click("#btnSettings"); time.sleep(0.2); h1 = pg.locator("#mdSettings .card").bounding_box()["height"]
+    pg.click("#setNav button >> nth=1"); time.sleep(0.2); h2 = pg.locator("#mdSettings .card").bounding_box()["height"]
+    check("v27: the settings window keeps its size between sections", abs(h1 - h2) < 2, (h1, h2))
+    pg.click("[data-close=mdSettings]")
+    pg.evaluate("localStorage.setItem('ss3_cands:test.webm:12', JSON.stringify([{s:5,e:11,rank:1},{s:0.5,e:4.5,rank:2}]))")
+    pg.set_input_files("#fileIn", ROOT + "/tests/test.webm"); pg.wait_for_selector("#chooseView:not([hidden])")
+    pg.set_checked("#chAuto", True); pg.click("#chFind"); pg.wait_for_selector("#clipsView:not([hidden])")
+    check("v27: the clips screen explains its three steps", pg.locator("#cvSteps li").count() == 3)
+    starts = pg.evaluate("[...document.querySelectorAll('#cands .cand')].map(d => __ss.cands[+d.dataset.i].s)")
+    check("v27: suggestions are in time order by default", starts == sorted(starts), starts)
+    sb = pg.locator("#cstrip").bounding_box(); full = pg.evaluate("__ss.full.full")
+    pg.mouse.click(sb["x"] + sb["width"] * 8 / full, sb["y"] + sb["height"] / 2); time.sleep(0.4)
+    check("v27: a click on the strip picks the suggestion at that time", pg.evaluate("__ss.candSel") == 0 and pg.locator("#cands .cand.sel").count() == 1, pg.evaluate("__ss.candSel"))
+    pg.click("#cands .cand.sel [data-a=edit]"); pg.wait_for_selector("#editor:not([hidden])", timeout=30000); time.sleep(1)
+    check("v27: the clip's place is labelled on the timeline", "Klip" in pg.inner_text("#tfLab"))
+    pg.click("#btnBack"); time.sleep(0.6)
+    check("v27: the app's Back returns to the clips", pg.evaluate("__ss.view") == "clips")
+    pg.go_back(); time.sleep(0.6)
+    check("v27: then the browser's Back goes to the choice, not into the editor again", pg.evaluate("__ss.view") == "choose", pg.evaluate("__ss.view"))
+    pg.context.close()
+    pg = run_clip("")
+    tb = pg.inner_text("#usePillT"); hb = pg.inner_text("#homeEng") if pg.locator("#homeEng").count() else ""
+    pg.click("#rail [data-tab=lines]"); pg.click("#rows .row >> nth=1"); time.sleep(0.3)
+    check("v27: the opened caption is marked on the timeline", pg.locator(".tlb.cap.sel").count() == 1 and pg.locator(".tlb.cap.sel").get_attribute("data-i") == "1")
+    pg.click("#rail [data-tab=audio]"); pg.evaluate("(()=>{const e=document.querySelector('#auFin'); e.value='1'; e.dispatchEvent(new Event('input',{bubbles:true}))})()"); time.sleep(0.2)
+    fh = pg.locator(".tlb.aud .fh.fin").bounding_box()
+    pg.mouse.move(fh["x"] + 6, fh["y"] + 6); pg.mouse.down(); pg.mouse.move(fh["x"] + 50, fh["y"] + 6, steps=4); pg.mouse.up(); time.sleep(0.2)
+    check("v27: the fade-in handle on the Sound row makes the fade longer", pg.evaluate("__ss.av.fin") > 1.3, pg.evaluate("__ss.av.fin"))
+    check("v27: dragging a handle gives one message, not a pile", pg.locator("#toast .t").count() <= 3)
+    pg.click("#tlEye"); time.sleep(0.3)
+    check("v27: the eye on the Picture row hides the video, with a badge on the picture", pg.evaluate("__ss.scene.hideVideo") and pg.is_visible("#hiddenBadge"))
+    pg.click("#tlEye"); time.sleep(0.2)
+    pg.click("#rail [data-tab=elements]"); time.sleep(0.3)
+    check("v27: Elements shows ten animated stickers", pg.locator("#elGrid .eltile").count() == 10)
+    pg.click("#elGrid [data-st=sub]"); time.sleep(0.3)
+    L = pg.evaluate("__ss.scene.texts")
+    check("v27: a sticker is added as an element with its own time", len(L) == 1 and L[0]["kind"] == "sticker" and L[0]["st"] == "sub" and L[0]["to"] > L[0]["from"], L)
+    pg.click("#rail [data-tab=fx]"); time.sleep(0.2)
+    pg.evaluate("(()=>{for (const [id,v] of [['fxGlitch','1'],['fxPunch','1']]){const e=document.querySelector('#'+id); e.value=v; e.dispatchEvent(new Event('input',{bubbles:true}))}})()"); pg.click("#fxBars"); time.sleep(0.2)
+    fx = pg.evaluate("__ss.scene.fx")
+    check("v27: glitch, sentence zoom and cinema bars are set", fx["glitch"] == 1 and fx["punch"] == 1 and fx["bars"] is True, fx)
+    pg.click("#btnExport"); time.sleep(0.2); pg.click("#exWhat [data-v=without]"); pg.evaluate("document.querySelector('#exSize').value = '480'")
+    pg.click("#doExport"); pg.wait_for_selector("#exResult:not([hidden])", timeout=120000)
+    data = pg.evaluate("fetch(document.querySelector('#exLink').href).then(r=>r.arrayBuffer()).then(b=>Array.from(new Uint8Array(b)))")
+    o7 = OUT + "/v27.mp4"; open(o7, "wb").write(bytes(data))
+    at = max(0.1, L[0]["from"] - pg.evaluate("__ss.trim.a") + 0.9)      # a moment after the sticker appears, before its click
+    png = OUT + "/v27.png"; subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "%.2f" % at, "-i", o7, "-frames:v", "1", png], check=True)
+    from PIL import Image
+    im = Image.open(png).convert("RGB"); w, h = im.size
+    top = [im.getpixel((x, 3)) for x in range(0, w, max(1, w // 20))]
+    check("v27: the export has the black cinema bar at the top", all(sum(px) < 40 for px in top), top[:4])
+    # the button's red (#ff3b30) is not the pure red of the test picture's colour bars
+    reds = sum(1 for x in range(int(w * 0.2), int(w * 0.8)) for y in range(int(h * 0.66), int(h * 0.78)) if (lambda p: p[0] > 215 and 30 < p[1] < 95 and 20 < p[2] < 85)(im.getpixel((x, y))))
+    check("v27: the export draws the red subscribe button", reds > 30, reds)
+    check("v27: no page errors", not [e for e in pg.errors if not e.startswith("console:")], pg.errors)
     pg.context.close()
     STATE["asr"] = "ok"
     br.close()

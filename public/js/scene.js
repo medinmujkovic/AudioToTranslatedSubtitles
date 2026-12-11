@@ -13,7 +13,7 @@ const even = n => Math.max(2, Math.round(n / 2) * 2);
 export const FORMATS = { "9:16": [1080, 1920], "1:1": [1080, 1080], "4:5": [1080, 1350], "16:9": [1920, 1080] };
 export const FORMAT_IDS = ["original", ...Object.keys(FORMATS)];
 export const MAX_TEXTS = 12, MAX_TEXT_LEN = 300, MIN_BOX = 0.05;
-export const TEXT_ANIMS = ["none", "fade", "pop", "bounce", "zoom", "slide", "down", "type"];
+export const TEXT_ANIMS = ["none", "fade", "pop", "bounce", "zoom", "slide", "down", "type", "slam", "shake", "rise"];
 // how a title leaves at its end time
 export const TEXT_OUTS = ["none", "fade", "pop", "zoom", "slide", "down"];
 // how the picture of the video comes in at the start of the clip and goes out at its end
@@ -95,6 +95,20 @@ export function shakeAt(amt, t) {
   const k = 0.012 * amt;
   return [k * (Math.sin(t * 23.1) * 0.6 + Math.sin(t * 41.7 + 1.3) * 0.4), k * (Math.sin(t * 19.3 + 0.7) * 0.6 + Math.sin(t * 37.9 + 2.1) * 0.4)];
 }
+// Punch zoom: the picture jumps a little closer when a new sentence starts and eases back (starts: caption start times)
+export function punchAt(amt, t, starts) {
+  if (!(amt > 0) || !starts || !starts.length) return 1;
+  let last = -1e9; for (const s of starts) { if (s <= t && s > last) last = s; }
+  const d = t - last; if (d < 0 || d > 0.6) return 1;
+  const e = d < 0.08 ? d / 0.08 : 1 - (d - 0.08) / 0.52;
+  return 1 + 0.09 * amt * Math.max(0, Math.min(1, e));
+}
+// Glitch bursts: short moments (about one in every two seconds) when the picture splits; returns 0 or the strength
+export function glitchAt(amt, t) {
+  if (!(amt > 0)) return 0;
+  const slot = Math.floor(t * 4), r = Math.abs(Math.sin(slot * 12.9898) * 43758.5453) % 1;
+  return r > 1 - 0.18 * (0.5 + amt) ? amt * (0.5 + r / 2) : 0;
+}
 // A title's exit: opacity, scale and shift near its end time
 export function textOut(l, t) {
   const r = { a: 1, sc: 1, dy: 0 };
@@ -130,6 +144,11 @@ export function cleanText(r) {
     anim: TEXT_ANIMS.includes(r.anim) ? r.anim : "none",
     out: TEXT_OUTS.includes(r.out) ? r.out : "none",
     from, to,
+    // an element instead of text: a ready-made sticker (st) or the person's own picture (img, a data URL)
+    kind: ["sticker", "image"].includes(r.kind) ? r.kind : "text",
+    st: typeof r.st === "string" && /^[a-z]{2,12}$/.test(r.st) ? r.st : "",
+    img: r.kind === "image" && typeof r.img === "string" && /^data:image\/(png|jpeg|webp|gif);base64,/.test(r.img) && r.img.length < 900000 ? r.img : "",
+    rot: clamp(num(r.rot, 0), -180, 180), lang: r.lang === "en" ? "en" : "bs",
   };
 }
 
@@ -205,7 +224,8 @@ export function cleanFx(f) {
   f = f && typeof f === "object" ? f : {};
   return { filter: FILTER_IDS.includes(f.filter) ? f.filter : "none", amt: clamp(num(f.amt, 1), 0, 1), kb: KB_IDS.includes(f.kb) ? f.kb : "none",
     vin: VID_ANIMS.includes(f.vin) ? f.vin : "none", vout: VID_ANIMS.includes(f.vout) ? f.vout : "none", vdur: clamp(num(f.vdur, 0.6), 0.2, 2),
-    vignette: clamp(num(f.vignette, 0), 0, 1), grain: clamp(num(f.grain, 0), 0, 1), shake: clamp(num(f.shake, 0), 0, 1) };
+    vignette: clamp(num(f.vignette, 0), 0, 1), grain: clamp(num(f.grain, 0), 0, 1), shake: clamp(num(f.shake, 0), 0, 1),
+    glitch: clamp(num(f.glitch, 0), 0, 1), vhs: clamp(num(f.vhs, 0), 0, 1), leak: clamp(num(f.leak, 0), 0, 1), bars: !!f.bars, punch: clamp(num(f.punch, 0), 0, 1) };
 }
 // Changing the format starts the box again from "contain", but keeps the background, the texts and the rounding.
 export function withFormat(scene, format, srcW, srcH) {
@@ -220,7 +240,8 @@ export function isIdentity(scene) {
     Math.abs(b.x - 0.5) < 1e-6 && Math.abs(b.y - 0.5) < 1e-6 && Math.abs(b.w - 1) < 1e-6 && Math.abs(b.h - 1) < 1e-6 &&
     scene.zoom === 1 && !scene.px && !scene.py && !scene.radius && !scene.hideVideo && !hasCrop(scene.crop) &&
     !(scene.fx && ((scene.fx.filter && scene.fx.filter !== "none") || (scene.fx.kb && scene.fx.kb !== "none") ||
-      (scene.fx.vin && scene.fx.vin !== "none") || (scene.fx.vout && scene.fx.vout !== "none") || scene.fx.vignette > 0 || scene.fx.grain > 0 || scene.fx.shake > 0));
+      (scene.fx.vin && scene.fx.vin !== "none") || (scene.fx.vout && scene.fx.vout !== "none") || scene.fx.vignette > 0 || scene.fx.grain > 0 || scene.fx.shake > 0 ||
+      scene.fx.glitch > 0 || scene.fx.vhs > 0 || scene.fx.leak > 0 || scene.fx.bars || scene.fx.punch > 0));
 }
 
 // Where the box is on a canvas of W x H pixels (integers, so that edges are sharp).

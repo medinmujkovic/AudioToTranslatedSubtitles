@@ -133,3 +133,11 @@ Ako `/api/health` nije dostupan (stariji raspored), stranica traži odvojene Wor
 * Muzika se ne sprema u preglednik (kao pozadinski video); poslije ponovnog otvaranja projekta treba je dodati opet.
 * `scene.crop {l, t, r, b}` reže rubove snimka prije smještanja u okvir (`cropRect`). `scene.fx` ima ulaz i izlaz slike (`vin`, `vout`, `vdur`, `vidAnim`), vinjetu, zrno i podrhtavanje (`drawOverlays`, `shakeAt`) i 6 novih filtera. Tekstovi imaju izlaznu animaciju (`out`, `textOut`).
 * Titl na slici: klik ga označi (okvir i ručke ostaju vidljivi), ugao mijenja veličinu slova a sredina titla ostaje na mjestu, bočne ručke mijenjaju broj slova u redu. Pomjeranje cijelog titla na vremenskoj liniji gura susjede (`Cap.pushMove`) umjesto da stane.
+
+## v27: navigacija, Elementi, efekti, ekran klipova
+
+* Navigacija: `NAV.stack` prati unose u historiji preglednika. Prelaz na ekran koji je već iza (npr. dugme "Nazad na klipove" ili logo) ide nazad kroz historiju (`history.go`), pa Nazad nikad ne vraća na ekran koji je osoba upravo napustila. Dok nešto radi ili je otvoren prozor, Nazad ne mijenja ekran. Pri izlasku iz uređivača poruka kaže gdje je sačuvan rad.
+* `stickers.js`: Elementi su naslovi s `kind: "sticker"` (deset animiranih naljepnica, sve nacrtane u kodu) ili `kind: "image"` (vlastita slika, smanjena na najviše 640 px, čuva se u projektu kao data URL). Pomjeraju se, animiraju i imaju vrijeme kao naslovi. Logotipi drugih firmi namjerno nisu uključeni.
+* Novi efekti u `scene.fx`: `glitch`, `vhs`, `leak` (svjetlosni odsjaj), `bars` (kino trake: 2.39:1 za široki kadar, tanje za uspravni) i `punch` (zum na početku svake rečenice, iz `capStarts`). Nove animacije titlova i naslova: `slam`, `shake`, `rise`.
+* Vremenska linija: red Slika prikazuje sličice videa (`buildFilm`), red Zvuk talas i ručke za pojačavanje i stišavanje. Okvir klipa ima natpis s vremenima, a za klip iz dugog snimka iznad je traka cijelog snimka (`renderClipPlace`). Otvoreni titl je označen na liniji (`markSelCap`).
+* Ekran klipova: tri koraka na vrhu, prijedlozi po vremenu kao početna vrijednost, klik na traku snimka bira prijedlog na tom mjestu (`selectCand`), a pregled označava prijedlog koji se pušta.

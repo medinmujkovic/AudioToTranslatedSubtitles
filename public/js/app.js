@@ -22,6 +22,7 @@ import { enhanceRanges } from "./ui/numfield.js";
 import { tour } from "./ui/tour.js";
 import { readSound } from "./features/audioread.js";
 import * as AF from "./features/audiofx.js";
+import { STICKERS, STICKER_TEXT, elementSize, drawElement, imageFor } from "./stickers.js";
 import * as P from "./features/projects.js";
 import * as X from "./features/cuts.js";
 import * as U from "./features/usage.js";
@@ -137,9 +138,14 @@ function syncLangs() {
 }
 
 /* ---------- toast, modals, busy ---------- */
-function toast(msg, ms = 4500) {
-  const d = document.createElement("div"); d.className = "t"; d.textContent = msg;
-  $("#toast").appendChild(d); setTimeout(() => d.remove(), ms);
+// A short message at the bottom. The same message is not shown twice at once, and messages given while dragging
+// (key) replace each other instead of piling up.
+function toast(msg, ms = 4500, key) {
+  const box = $("#toast");
+  let d = key ? box.querySelector('[data-key="' + key + '"]') : [...box.children].find(x => x.textContent === msg);
+  if (!d) { d = document.createElement("div"); d.className = "t"; if (key) d.dataset.key = key; box.appendChild(d); }
+  d.textContent = msg; clearTimeout(d._t); d._t = setTimeout(() => d.remove(), ms);
+  while (box.children.length > 3) box.firstChild.remove();
 }
 const show = id => { $("#" + id).hidden = false; };
 const hide = id => { $("#" + id).hidden = true; };
@@ -399,15 +405,21 @@ async function listen(audio, langPref, upd, p0, p1, size) {
 const usage = () => { try { return JSON.parse(store.get("ss_usage", "null")); } catch (e) { return null; } };
 function noteUsage(id, secs) { store.set("ss_usage", JSON.stringify(U.addUsage(usage(), id, secs))); renderEng(); renderUsePill(true); }
 /* the usage meter in the header: Cloudflare minutes used today from this browser against the daily free amount; it moves after every recognition */
+// Cloudflare minutes used today from this browser: one source for the header meter and the engine card on the home screen
+function cfMeter() {
+  const u = U.todayUsage(usage()), min = (+u.cloudflare || 0) / 60, frac = Math.min(1, min / U.CF_MIN_DAY);
+  const shown = min < 10 ? (Math.round(min * 10) / 10).toString().replace(".", ",") : String(Math.round(min));
+  return { min, frac, txt: t("useT", shown, U.CF_MIN_DAY), day: t("useDay", shown, U.CF_MIN_DAY), cls: frac >= 0.9 ? "bad" : frac >= 0.6 ? "warn" : "" };
+}
 function renderUsePill(bump) {
   const pill = $("#usePill"); if (!pill) return;
-  const u = U.todayUsage(usage()), cfMin = (+u.cloudflare || 0) / 60, gMin = (+u.groq || 0) / 60, pcMin = (+u.browser || 0) / 60;
+  const u = U.todayUsage(usage()), cm = cfMeter(), cfMin = cm.min, gMin = (+u.groq || 0) / 60, pcMin = (+u.browser || 0) / 60;
   const show = cfAvailable() || cfMin > 0;
   pill.hidden = !show; if (!show) return;
-  const frac = Math.min(1, cfMin / U.CF_MIN_DAY);
-  $("#usePillT").textContent = t("useT", Math.round(cfMin), U.CF_MIN_DAY);
+  const frac = cm.frac;
+  $("#usePillT").textContent = cm.txt;
   $("#usePillBar").style.width = (frac * 100).toFixed(1) + "%";
-  pill.classList.toggle("warn", frac >= 0.6 && frac < 0.9); pill.classList.toggle("bad", frac >= 0.9);
+  pill.classList.toggle("warn", cm.cls === "warn"); pill.classList.toggle("bad", cm.cls === "bad");
   pill.title = t("useTip", Math.round(cfMin * 10) / 10, U.CF_MIN_DAY, Math.round(gMin * 10) / 10, Math.round(pcMin * 10) / 10);
   if (bump) { pill.classList.remove("bump"); void pill.offsetWidth; pill.classList.add("bump"); }
 }
@@ -481,14 +493,38 @@ $("#fileName").addEventListener("click", e => {
 /* ---------- views and the browser's Back button ----------
    Every change of screen is one step in the browser history, so Back goes to the previous screen
    (editor -> clips -> choice -> home) instead of leaving the app. */
-const NAV = { pop: false };
-history.replaceState({ v: "home" }, "");
+// NAV.stack mirrors the history entries of this tab (one per screen); NAV.i is where we are in it.
+// Going to a screen that is already behind us steps back in the history instead of adding a new entry,
+// so Back never returns to a screen the person just left with an in-app button.
+const NAV = { pop: false, skip: 0, stack: ["home"], i: 0 };
+history.replaceState({ v: "home", i: 0 }, "");
+function navTo(v) {
+  if (NAV.pop) return;
+  if (NAV.stack[NAV.i] === v) return;
+  const j = NAV.stack.lastIndexOf(v, NAV.i - 1);
+  if (j >= 0) { NAV.skip++; history.go(j - NAV.i); NAV.i = j; return; }   // the popstate this causes is ours: it is skipped
+  NAV.stack = NAV.stack.slice(0, NAV.i + 1).concat(v); NAV.i++;
+  history.pushState({ v, i: NAV.i }, "");
+}
+function leftEditor() {
+  saveNow(); vid.pause();
+  if (S.segs.length) toast(t("savedLeft"), 5000);   // the work is kept: where to find it again
+}
 addEventListener("popstate", e => {
-  const v = (e.state && e.state.v) || "home";
+  if (NAV.skip) { NAV.skip--; return; }
+  const st = e.state || { v: "home", i: 0 }, v = st.v || "home";
+  // while something is being made, or a window is open, Back does not change the screen
+  const openWin = $$(".overlay:not([hidden])").filter(o => o.id && o.id !== "mdBusy");
+  if (S.busy || openWin.length) {
+    history.pushState({ v: S.view, i: NAV.i }, "");
+    if (S.busy) toast(t("busyBack"), 4000); else openWin.forEach(o => { o.hidden = true; });
+    return;
+  }
+  NAV.i = Number.isInteger(st.i) ? st.i : 0;
+  if (!NAV.stack[NAV.i]) NAV.stack[NAV.i] = v;
   NAV.pop = true;
   try {
-    if (S.view === "editor" && v !== "editor") { saveNow(); vid.pause(); }
-    closeOverlays();
+    if (S.view === "editor" && v !== "editor") leftEditor();
     if (v === "editor" && S.video) showView("editor");
     else if (v === "editor" && S.lastEd) loadEditor(S.lastEd, false);     // Forward after Back: the same clip opens again with its saved work
     else if (v === "clips" && S.full) enterClips(S.full);
@@ -497,7 +533,7 @@ addEventListener("popstate", e => {
   } finally { NAV.pop = false; }
 });
 function closeOverlays() { $$(".overlay:not([hidden])").forEach(o => { if (o.id) o.hidden = true; }); }
-function goHome() { if (S.view === "editor") { saveNow(); vid.pause(); } showView("home"); }
+function goHome() { if (S.view === "editor") leftEditor(); showView("home"); }
 $("#brandHome").onclick = goHome;
 
 /* ---------- views ---------- */
@@ -507,7 +543,7 @@ function setStep(n) {
 // steps: 1 Open (home, chooser, clips), 2 Frame, 3 Captions, 4 Export (set while the export dialog is open)
 const viewStep = () => S.view === "editor" ? 2 : 1;
 function showView(v) {
-  if (!NAV.pop && S.view !== v && !(history.state && history.state.v === v)) history.pushState({ v }, "");
+  if (S.view !== v) navTo(v);
   S.view = v;
   $("#home").hidden = v !== "home"; $("#chooseView").hidden = v !== "choose"; $("#clipsView").hidden = v !== "clips"; $("#editor").hidden = v !== "editor";
   $("#btnExport").hidden = v !== "editor";
@@ -652,12 +688,13 @@ function renderCands() {
     const m = document.createElement("i"); if (c.done) m.className = "done";
     m.style.left = (c.s / S.full.full * 100) + "%"; m.style.width = Math.max((c.e - c.s) / S.full.full * 100, 0.4) + "%";
     m.title = "#" + (c.rank || "") + "  " + fmtH(c.s) + " - " + fmtH(c.e);
-    m.onclick = () => { previewRange(c.s, c.e); const el = $("#cands").querySelector('[data-i="' + S.cands.indexOf(c) + '"]'); if (el) el.scrollIntoView({ block: "nearest", behavior: "smooth" }); };
+    m.dataset.i = S.cands.indexOf(c); if (S.candSel === S.cands.indexOf(c)) m.classList.add("sel");
+    m.onclick = ev => { ev.stopPropagation(); selectCand(S.cands.indexOf(c), true); };
     strip.appendChild(m);
   });
   list.forEach(c => {
     const i = S.cands.indexOf(c);
-    const d = document.createElement("div"); d.className = "cand" + (c.done ? " done" : ""); d.dataset.i = i;
+    const d = document.createElement("div"); d.className = "cand" + (c.done ? " done" : "") + (S.candSel === i ? " sel" : ""); d.dataset.i = i;
     d.innerHTML = '<div class="ctop"><b>#' + (c.rank || "") + "</b><span>" + fmtH(c.s) + " - " + fmtH(c.e) + '</span><span class="mu small">' + Math.round(c.e - c.s) + ' s' + (c.snapped ? " " + t("smartSnapped") : "") + '</span><span class="sp"></span>' + (c.score != null ? '<span class="cscore">' + c.score + '/10</span>' : "") + '</div>' +
       (c.title ? '<div class="ctitle"></div>' : "") +
       (c.text ? '<div class="ctext"></div>' : "") +
@@ -670,6 +707,29 @@ function renderCands() {
   });
   renderBatchBar();
 }
+// One suggestion is the chosen one: marked on the strip and in the list, and played in the preview.
+function selectCand(i, play) {
+  const c = S.cands[i]; if (!c) return;
+  S.candSel = i;
+  $$("#cstrip i").forEach(m => m.classList.toggle("sel", +m.dataset.i === i));
+  $$("#cands .cand").forEach(d => d.classList.toggle("sel", +d.dataset.i === i));
+  const el = $("#cands").querySelector('[data-i="' + i + '"]'); if (el) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  if (play) previewRange(c.s, c.e);
+}
+// a click anywhere on the strip: the suggestion at that time is chosen, or the preview jumps there
+$("#cstrip").addEventListener("click", e => {
+  if (!S.full) return;
+  const r = $("#cstrip").getBoundingClientRect(), tm = clamp((e.clientX - r.left) / r.width, 0, 1) * S.full.full;
+  const i = S.cands.findIndex(c => tm >= c.s - 0.5 && tm <= c.e + 0.5);
+  if (i >= 0) selectCand(i, true); else { const pv = $("#pvid"); if (pv.src) pv.currentTime = tm; }
+});
+// while the preview plays, the strip shows where it is and the suggestion being played is marked
+$("#pvid").addEventListener("timeupdate", () => {
+  if (S.view !== "clips" || !S.full) return;
+  const tm = $("#pvid").currentTime, ph = $("#cstripPh"); if (ph) ph.style.left = (tm / S.full.full * 100) + "%";
+  const i = S.cands.findIndex(c => tm >= c.s && tm <= c.e);
+  if (i >= 0 && i !== S.candSel) { S.candSel = i; $$("#cstrip i").forEach(m => m.classList.toggle("sel", +m.dataset.i === i)); $$("#cands .cand").forEach(d => d.classList.toggle("sel", +d.dataset.i === i)); }
+});
 $("#cSort").onchange = renderCands;
 $("#cfLen").onclick = e => { const b = e.target.closest("[data-l]"); if (!b) return; S.cf.len = b.dataset.l; $$("#cfLen button").forEach(x => x.classList.toggle("on", x === b)); renderCands(); };
 $("#cfShow").onclick = e => { const b = e.target.closest("[data-w]"); if (!b) return; S.cf.show = b.dataset.w; $$("#cfShow button").forEach(x => x.classList.toggle("on", x === b)); renderCands(); };
@@ -678,6 +738,10 @@ $("#cands").addEventListener("change", e => {
   const c = e.target.closest("[data-a=pick]"); if (!c) return;
   S.batchSel = S.batchSel || new Set(); const i = +c.closest(".cand").dataset.i;
   if (c.checked) S.batchSel.add(i); else S.batchSel.delete(i); renderBatchBar();
+});
+$("#cands").addEventListener("click", e => {
+  if (e.target.closest("button, input, label")) return;
+  const d = e.target.closest(".cand"); if (d) selectCand(+d.dataset.i, true);
 });
 $("#cands").addEventListener("click", async e => {
   const b = e.target.closest("button[data-a]"); if (!b) return;
@@ -792,7 +856,7 @@ async function openClip(s, e) {
   // a clip from smart clipping already has its words: the captions appear at once (translation as set), nothing is recognized again
   if (!restored && S.preWords && SET.auto) return runPipeline(pipeSteps());
 }
-$("#btnBack").onclick = () => { saveNow(); vid.pause(); if (S.full) enterClips(S.full); };
+$("#btnBack").onclick = () => { leftEditor(); if (S.full) enterClips(S.full); };
 
 /* ---------- editor: loading, history, saving ---------- */
 const HIST = { stack: [], idx: -1 };
@@ -854,7 +918,7 @@ async function loadEditor(info, fromRefresh) {
   HIST.stack = []; HIST.idx = -1; S.openSeg = null; S.onlyWarn = false;
   showTrNote("");
   switchTab(S.view === "editor" && !S.segs.length && !SET.auto ? "frame" : "lines"); syncLook(); renderRows(); renderCoverPanel(); renderFramePanel(); sceneChanged(); fit(); snap();
-  setStep(viewStep()); drawWave(); ensureWave();
+  setStep(viewStep()); drawWave(); ensureWave(); buildFilm(); renderClipPlace(); renderHideState();
   return restored;
 }
 
@@ -1100,7 +1164,7 @@ function paintScene() {
 function sceneState(captions) {
   return { cues: captions ? buildCues(true) : [], style: capStyle(), covers: S.covers, imgs: S.imgs, anchor: anchorVid(), scene: S.scene,
     src: { w: S.video.w, h: S.video.h }, hasVideo: S.video.hasVideo !== false, showCaptions: captions, bgVideo: bgClip.el, dur: S.trim ? S.trim.b - S.trim.a : S.video.dur, kbFrom: S.trim ? S.trim.a : 0,
-    vr: S.av && S.av.pic ? S.av.pic : null };
+    vr: S.av && S.av.pic ? S.av.pic : null, capStarts: S.segs.map(g => num(g.s)) };
 }
 function applySceneStage() {
   stage.classList.toggle("scene", sceneActive());
@@ -1125,6 +1189,7 @@ function setScene(next, panel = true) {
 /* handles on the picture (frame tab): drag to move, corners resize, sides crop, wheel zooms */
 const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 function textBounds(l, W, H) {
+  if (l.kind === "sticker" || l.kind === "image") { const z = elementSize(_mctx, l, W, H); return { x: l.x * W - z.w / 2, y: clamp(l.y * H, z.h / 2, H - z.h / 2) - z.h / 2, w: z.w, h: z.h }; }
   const fs = Math.max(8, Math.round(H * l.size / 100)), em = fs / cr(l.font);
   _mctx.save(); _mctx.font = '700 ' + em.toFixed(2) + 'px "' + l.font + '", "Segoe UI", sans-serif';
   const lines = Sc.wrapLines(l.text || " ", s => _mctx.measureText(s).width, W * 0.88);
@@ -1139,14 +1204,14 @@ function renderSceneUi() {
   sceneUi.querySelectorAll(".bx").forEach(x => x.remove());
   const W = stage.clientWidth, H = stage.clientHeight, b = S.scene.box;
   const px = (el, x, y, w, h) => { el.style.left = x + "px"; el.style.top = y + "px"; el.style.width = w + "px"; el.style.height = h + "px"; };
-  if (S.scene.hideVideo) { S.scene.texts.forEach(l => { if (!String(l.text).trim()) return; const r = textBounds(l, W, H), d = document.createElement("div"); d.className = "bx text" + (l.id === S.selText ? " sel" : ""); d.dataset.id = l.id; px(d, r.x, r.y, r.w, r.h); sceneUi.appendChild(d); }); return; }
+  if (S.scene.hideVideo) { S.scene.texts.forEach(l => { if (!String(l.text).trim() && l.kind === "text") return; const r = textBounds(l, W, H), d = document.createElement("div"); d.className = "bx text" + (l.id === S.selText ? " sel" : ""); d.dataset.id = l.id; px(d, r.x, r.y, r.w, r.h); sceneUi.appendChild(d); }); return; }
   const v = document.createElement("div"); v.className = "bx video" + (S.selText ? "" : " sel");
   v.title = t("boxHint");
   px(v, (b.x - b.w / 2) * W, (b.y - b.h / 2) * H, b.w * W, b.h * H);
   HANDLES.forEach(h => { const i = document.createElement("i"); i.className = "hnd"; i.dataset.h = h; v.appendChild(i); });
   sceneUi.appendChild(v);
   S.scene.texts.forEach(l => {
-    if (!String(l.text).trim()) return;
+    if (!String(l.text).trim() && l.kind === "text") return;
     const r = textBounds(l, W, H), d = document.createElement("div");
     d.className = "bx text" + (l.id === S.selText ? " sel" : ""); d.dataset.id = l.id;
     ["nw", "ne", "se", "sw"].forEach(h => { const i = document.createElement("i"); i.className = "hnd"; i.dataset.h = h; d.appendChild(i); });
@@ -1216,8 +1281,17 @@ const selTextObj = () => (S.scene && S.scene.texts.find(l => l.id === S.selText)
 
 /* the frame panel: shows the scene, every control changes the scene through setScene */
 const FM_HINT = { original: "fmHintOriginal", "9:16": "fmHint916", "1:1": "fmHint11", "4:5": "fmHint45", "16:9": "fmHint169" };
+function renderHideState() {
+  const hid = !!(S.scene && S.scene.hideVideo);
+  $("#hideVid").checked = hid; $("#hideCard").classList.toggle("on", hid);
+  $("#hideIc").innerHTML = icon(hid ? "eyeoff" : "eye", 20);
+  $("#hideTitle").textContent = t(hid ? "hideOnT" : "hideOffT");
+  $("#tlEye").innerHTML = icon(hid ? "eyeoff" : "eye", 13); $("#tlEye").classList.toggle("on", hid);
+  $("#hiddenBadge").hidden = !hid || S.view !== "editor";
+}
+$("#tlEye").onclick = () => toggleHideVideo(!(S.scene && S.scene.hideVideo));
 function renderFramePanel() {
-  $("#hideVid").checked = !!(S.scene && S.scene.hideVideo);
+  renderHideState();
   if (!S.scene || !S.video) return;
   renderCropPanel(); if (S.tab === "text") renderTextAnimTiles();
   const sc = S.scene, bg = sc.bg, set = (id, v) => { const el = $("#" + id); if (document.activeElement !== el) el.value = v; };
@@ -1239,12 +1313,14 @@ function renderFramePanel() {
   const list = $("#txList"); list.innerHTML = "";
   sc.texts.forEach((l, i) => {
     const b = document.createElement("button"); b.className = "chip tx" + (l.id === S.selText ? " on" : "");
-    b.textContent = (i + 1) + ". " + (l.text.trim().slice(0, 18) || "...");
+    b.textContent = (i + 1) + ". " + (l.kind === "text" ? (l.text.trim().slice(0, 18) || "...") : (l.kind === "image" ? t("elImage") : t("el_" + l.st)));
     b.onclick = () => { S.selText = l.id; renderFramePanel(); renderSceneUi(); };
     list.appendChild(b);
   });
   $("#txAdd").disabled = sc.texts.length >= Sc.MAX_TEXTS;
   const l = selTextObj(); $("#txProps").hidden = !l;
+  $("#txProps").classList.toggle("iselement", !!l && l.kind !== "text");
+  $("#txProps").classList.toggle("isimage", !!l && l.kind === "image");
   if (l) {
     set("txText", l.text); set("txFont", l.font); set("txSize", l.size); $("#txSizeV").textContent = l.size.toFixed(1);
     set("txColor", l.color); set("txOutC", l.outlineColor); set("txOut", l.outline); $("#txOutV").textContent = String(l.outline);
@@ -1372,6 +1448,18 @@ function tlTip(sec) {
   tip.hidden = false; tip.style.left = clamp(sec / S.video.dur * 100, 4, 96) + "%"; tip.textContent = fmt(sec);
 }
 // Everything on the timeline that shows the trim is drawn from S.trim here and nowhere else: the hatched dropped parts, the white frame, the handles and the sentence.
+// the clip's place: a label on the clip frame and a small bar of the whole recording above the timeline
+function renderClipPlace() {
+  if (!S.video || !S.trim) return;
+  const v = S.video, kept = X.keptLength(S.trim.a, S.trim.b, S.cuts || []);
+  $("#tfLab").textContent = t("tfLab", fmt(v.off + S.trim.a), fmt(v.off + S.trim.b), fmtDur(kept));
+  const mm = $("#tlMini"), full = S.full ? (S.full.full || S.full.dur) : 0;
+  mm.hidden = !(v.windowed && full > v.dur + 1);
+  if (mm.hidden) return;
+  $("#mmWin").style.left = (v.off / full * 100) + "%"; $("#mmWin").style.width = (v.dur / full * 100) + "%";
+  $("#mmClip").style.left = ((v.off + S.trim.a) / full * 100) + "%"; $("#mmClip").style.width = Math.max(0.4, (S.trim.b - S.trim.a) / full * 100) + "%";
+  $("#mmText").textContent = t("mmText", fmtH(v.off + S.trim.a), fmtH(v.off + S.trim.b), fmtH(full));
+}
 function renderTrim() {
   if (!S.video || !S.trim) return;
   const D = S.video.dur; if (!(D > 0) || !Number.isFinite(D)) return;
@@ -1384,7 +1472,7 @@ function renderTrim() {
   $("#hIn").style.left = a + "%"; $("#hOut").style.left = b + "%";
   const cutN = (S.cuts || []).filter(c => c.b > S.trim.a && c.a < S.trim.b).length, kept = X.keptLength(S.trim.a, S.trim.b, S.cuts || []);
   $("#trimInfo").textContent = (on ? t("trimInfo", fmt(S.trim.a), fmt(S.trim.b), fmtDur(kept)) : t("trimAll", fmtDur(kept))) + (cutN ? " " + t("cutsInfo", cutN) : "");
-  renderCuts();
+  renderCuts(); renderClipPlace();
   $("#btnTrimReset").disabled = !on;
 }
 function setTrim(which) {
@@ -1511,14 +1599,25 @@ function renderTimeline() {
     const d = document.createElement("div"); d.className = "tlb " + k + (S.av[k] ? " own" : "") + (k === "aud" && S.av.gain === 0 ? " muted" : ""); d.dataset.av = k;
     d.style.left = (s / D * 100) + "%"; d.style.width = Math.max((e - s) / D * 100, 0.3) + "%";
     d.title = t(k === "pic" ? "tlPicTip" : "tlAudTip");
-    const lab = document.createElement("span"); lab.className = "tlbl"; lab.textContent = k === "pic" ? t("tlPic") : (S.av.gain === 0 ? t("auMuted") : Math.round(S.av.gain * 100) + "%" + (S.av.music ? "  +  " + t("auMusic") : ""));
-    d.appendChild(lab); edges(d); box.appendChild(d);
+    const hid = k === "pic" && S.scene && S.scene.hideVideo;
+    if (hid) d.classList.add("hid");
+    const lab = document.createElement("span"); lab.className = "tlbl"; lab.textContent = k === "pic" ? (hid ? t("tlPicHidden") : "") : (S.av.gain === 0 ? t("auMuted") : Math.round(S.av.gain * 100) + "%" + (S.av.music ? "  +  " + t("auMusic") : ""));
+    d.appendChild(lab); edges(d);
+    if (k === "aud") {
+      // fade in and fade out: the slope drawn on the row, and a small round handle at each top corner to drag
+      const len = Math.max(0.1, e - s);
+      d.style.setProperty("--fi", Math.min(100, S.av.fin / len * 100) + "%"); d.style.setProperty("--fo", Math.min(100, S.av.fout / len * 100) + "%");
+      const ramp = document.createElement("span"); ramp.className = "ramp"; d.appendChild(ramp);
+      // the fade handles stay at least 12 px in from the ends, clear of the edge handles
+      for (const f of ["fin", "fout"]) { const h = document.createElement("i"); h.className = "fh " + f; h.dataset.fade = f; h.title = t(f === "fin" ? "auFin" : "auFout"); h.style[f === "fin" ? "left" : "right"] = "max(12px, calc(var(--" + (f === "fin" ? "fi" : "fo") + ") - 6px))"; d.appendChild(h); }
+    }
+    box.appendChild(d);
   }
   ((S.scene && S.scene.texts) || []).forEach(l => {
     const s = l.from == null ? 0 : l.from, e = l.to == null ? D : Math.min(l.to, D); if (e <= s) return;
     const d = document.createElement("div"); d.className = "tlb txt"; d.dataset.tx = l.id;
     d.style.left = (s / D * 100) + "%"; d.style.width = Math.max((e - s) / D * 100, 0.3) + "%";
-    d.title = l.text; edges(d); box.appendChild(d);
+    d.title = l.kind === "text" ? l.text : t(l.kind === "image" ? "elImage" : "el_" + l.st); if (l.kind !== "text") d.classList.add("el"); edges(d); box.appendChild(d);
   });
   renderRuler(); renderTrim();
 }
@@ -1572,6 +1671,16 @@ function dragCaption(e, blk) {
 // The picture or the sound row: drag an edge to shorten it inside the clip, drag the middle to move it; a double click makes it whole again.
 function dragAv(e, blk) {
   const k = blk.dataset.av, D = S.video.dur, h = e.target.dataset && e.target.dataset.h, r0 = $("#tl").getBoundingClientRect(), x0 = e.clientX;
+  const fade = e.target.dataset && e.target.dataset.fade;
+  if (fade) {           // a fade handle: how many seconds the sound needs to come in (or go out)
+    const f0 = S.av[fade], [a1, b1] = S.av.aud || [S.trim.a, S.trim.b], maxF = Math.min(5, (b1 - a1) / 2);
+    trackPointer(ev => {
+      const dt = (ev.clientX - x0) / r0.width * D * (fade === "fin" ? 1 : -1);
+      S.av = AF.cleanAv({ ...S.av, [fade]: Math.round(clamp(f0 + dt, 0, maxF) * 10) / 10 });
+      renderTimeline(); renderAudioPanel(); toast(t(fade === "fin" ? "auFin" : "auFout") + ": " + S.av[fade].toFixed(1) + " s", 1500, "fade");
+    }, () => { changed(); snap(); });
+    return true;
+  }
   const A = S.trim.a, B = S.trim.b, [s0, e0] = S.av[k] || [A, B];
   let moved = false;
   const set = (a, b) => {
@@ -1700,6 +1809,45 @@ function drawWave() {
   x.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--mu").trim() || "#8a8fa8"; x.globalAlpha = 0.55;
   for (let i = 0; i < w; i++) { const v = Math.max(1, pk[i] * (h - 2)); x.fillRect(i, (h - v) / 2, 1, v); }
   x.globalAlpha = 1;
+  drawAudWave();
+}
+// The picture row shows small frames of the video (made once per clip from a hidden copy of the video), the sound row the sound wave.
+const FILM = { key: "", busy: false, frames: [] };
+async function buildFilm() {
+  if (!S.video || !S.url || FILM.busy) return;
+  const key = S.url + ":" + S.video.off + ":" + S.video.dur;
+  if (FILM.key === key) { drawFilm(); return; }
+  FILM.busy = true; FILM.key = key; FILM.frames = [];
+  const v = document.createElement("video"); v.muted = true; v.preload = "auto"; v.src = S.url; v.playsInline = true;
+  try {
+    await new Promise((ok, bad) => { v.onloadeddata = ok; v.onerror = bad; setTimeout(ok, 6000); });
+    const N = 14, w = 64, h = Math.round(w * (S.video.h || 9) / (S.video.w || 16));
+    for (let i = 0; i < N && FILM.key === key; i++) {
+      await new Promise(ok => { v.onseeked = ok; v.currentTime = S.video.off + (i + 0.5) * S.video.dur / N; setTimeout(ok, 2500); });
+      const c = document.createElement("canvas"); c.width = w; c.height = h; c.getContext("2d").drawImage(v, 0, 0, w, h); FILM.frames.push(c);
+      drawFilm();
+    }
+  } catch (e) { /* no frames: the row stays plain */ }
+  finally { FILM.busy = false; v.removeAttribute("src"); v.load(); }
+}
+function drawFilm() {
+  const cv = $("#tlFilm"); if (!cv) return;
+  const w = Math.max(1, Math.round(cv.clientWidth)), h = Math.max(1, Math.round(cv.clientHeight));
+  if (cv.width !== w) cv.width = w; if (cv.height !== h) cv.height = h;
+  const x = cv.getContext("2d"); x.clearRect(0, 0, w, h);
+  if (!FILM.frames.length) return;
+  const fw = FILM.frames[0].width * h / FILM.frames[0].height, n = Math.ceil(w / fw);
+  for (let i = 0; i < n; i++) { const f = FILM.frames[Math.min(FILM.frames.length - 1, Math.floor((i + 0.5) * fw / w * 14))]; if (f) x.drawImage(f, i * fw, 0, fw, h); }
+}
+function drawAudWave() {
+  const cv = $("#tlAudWave"); if (!cv) return;
+  const w = Math.max(1, Math.round(cv.clientWidth)), h = Math.max(1, Math.round(cv.clientHeight));
+  if (cv.width !== w) cv.width = w; if (cv.height !== h) cv.height = h;
+  const x = cv.getContext("2d"); x.clearRect(0, 0, w, h);
+  if (!S.video || !S.audio16 || S.audioFor !== S.url) return;
+  const pk = peaks(S.audio16, 16000, S.video.off, S.video.dur, w);
+  x.fillStyle = "#34d399"; x.globalAlpha = 0.5;
+  for (let i = 0; i < w; i++) { const v = Math.max(1, pk[i] * (h - 4)); x.fillRect(i, h - 2 - v, 1, v); }
 }
 function ensureWave() {
   clearTimeout(waveTimer);
@@ -1711,7 +1859,7 @@ function ensureWave() {
     try { await getAudio(); drawWave(); } catch (e) { /* no waveform, the rest still works */ }
   }, 1200);
 }
-new ResizeObserver(() => { drawWave(); renderRuler(); }).observe($("#tl"));
+new ResizeObserver(() => { drawWave(); drawFilm(); renderRuler(); }).observe($("#tl"));
 
 /* ---------- live caption preview (HTML, mirrors the export) ---------- */
 function ring(px, color) {
@@ -1728,6 +1876,9 @@ function playAnim(el, kind, H) {
   else if (kind === "zoom") el.animate([{ transform: "scale(1.4)", opacity: 0 }, { transform: "scale(1)", opacity: 1 }], { duration: 220, easing: "ease-out" });
   else if (kind === "slide") el.animate([{ transform: "translateY(" + (H * 0.025) + "px)", opacity: 0 }, { transform: "translateY(0)", opacity: 1 }], { duration: 180, easing: "ease-out" });
   else if (kind === "down") el.animate([{ transform: "translateY(" + (-H * 0.025) + "px)", opacity: 0 }, { transform: "translateY(0)", opacity: 1 }], { duration: 180, easing: "ease-out" });
+  else if (kind === "slam") el.animate([{ transform: "scale(2.2)", opacity: 0 }, { transform: "scale(.92)", opacity: 1, offset: 0.57 }, { transform: "scale(1)", opacity: 1 }], { duration: 280, easing: "ease-out" });
+  else if (kind === "shake") el.animate([0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => ({ transform: "translateX(" + (i === 8 ? 0 : (i % 2 ? -1 : 1) * H * 0.008 * (1 - i / 8)) + "px)" })), { duration: 450 });
+  else if (kind === "rise") el.animate([{ transform: "translateY(" + (H * 0.06) + "px)", opacity: 0 }, { transform: "translateY(-" + (H * 0.006) + "px)", opacity: 1, offset: 0.7 }, { transform: "translateY(0)", opacity: 1 }], { duration: 320, easing: "ease-out" });
 }
 let typer = null;
 function showCue(cue, animate) {
@@ -2053,6 +2204,13 @@ function openRow(g, scroll) {
   refreshWarn();
   const i = S.segs.indexOf(S.openSeg);
   if (scroll && kids[i]) kids[i].scrollIntoView({ block: "nearest", behavior: "smooth" });
+  markSelCap(true);
+}
+// the caption whose row is open is marked on the timeline (and brought into view when the timeline is zoomed in)
+function markSelCap(bring) {
+  let el = null;
+  $$("#tlBlocks .tlb.cap").forEach(d => { const on = S.segs[+d.dataset.i] === S.openSeg; d.classList.toggle("sel", on); if (on) el = d; });
+  if (bring && el) { const sc = $("#tlScroll"), r = el.getBoundingClientRect(), b = sc.getBoundingClientRect(); if (r.left < b.left || r.right > b.right) sc.scrollLeft += r.left - b.left - b.width / 3; }
 }
 $("#rows").addEventListener("input", e => {
   const row = e.target.closest(".row"), f = e.target.dataset.f; if (!row || !f) return;
@@ -2169,7 +2327,7 @@ $("#btnSaveTpl").onclick = async () => {
 };
 
 /* ---------- tabs (the icon rail on the left) ---------- */
-const PANELS = ["frame", "lines", "look", "hide", "text", "bg", "fx", "audio"], PIC_TABS = ["frame", "text", "bg", "fx"];
+const PANELS = ["frame", "lines", "look", "hide", "text", "elements", "bg", "fx", "audio"], PIC_TABS = ["frame", "text", "elements", "bg", "fx"];
 function switchTab(name) {
   S.tab = name;
   // the style of the captions is part of the captions: the rail keeps "Captions" lit, the switch above the panel shows which half is open
@@ -2182,6 +2340,7 @@ function switchTab(name) {
   if (PIC_TABS.includes(name)) renderFramePanel();
   if (name === "fx") renderFxPanel();
   if (name === "audio") renderAudioPanel();
+  if (name === "elements") renderElements();
   if (name === "text") renderTextAnimTiles();
   lastKey = "\u0000"; lastCv = ""; noAnim = true;
   renderSceneUi();
@@ -3025,11 +3184,14 @@ function renderEng() {
       const dot = document.createElement("i"); dot.className = "edot";
       const nmEl = document.createElement("b"); nmEl.textContent = name;
       const st = document.createElement("span"); st.className = "mu small"; st.textContent = stt.resting ? t("engResting", hm(stt.resting)) : state;
-      const used = document.createElement("span"); used.className = "eused"; used.textContent = t("engToday", String(stt.usedMin).replace(".", ","));
+      const used = document.createElement("span"); used.className = "eused";
+      // Cloudflare: the same numbers, bar and colours as the meter in the header (cfMeter)
+      const cm = eid === "cloudflare" ? cfMeter() : null;
+      used.textContent = cm ? cm.day : t("engToday", String(stt.usedMin).replace(".", ","));
       r.append(dot, nmEl, st, used);
       if (eid === "cloudflare" && ok) {
-        const bar = document.createElement("div"); bar.className = "ebar"; bar.title = t("engCfShared", U.CF_MIN_DAY);
-        const fill = document.createElement("i"); fill.style.width = Math.max(2, stt.share * 100) + "%"; bar.appendChild(fill);
+        const bar = document.createElement("div"); bar.className = "ebar " + cm.cls; bar.title = t("engCfShared", U.CF_MIN_DAY);
+        const fill = document.createElement("i"); fill.style.width = (cm.frac * 100).toFixed(1) + "%"; bar.appendChild(fill);
         const note = document.createElement("span"); note.className = "mu small enote"; note.textContent = t("engCfShared", U.CF_MIN_DAY);
         r.append(bar, note);
       }
@@ -3332,7 +3494,7 @@ $("#tlScroll").addEventListener("wheel", e => {
 
 // Effects: colour filter, strength, camera move, and the animation of the captions (the same choice as in the style panel).
 const FLT_NAMES = { none: "fltNone", bright: "fltBright", vivid: "fltVivid", warm: "fltWarm", cool: "fltCool", bw: "fltBw", film: "fltFilm", fade: "fltFade", vintage: "fltVintage", teal: "fltTeal", noir: "fltNoir", dream: "fltDream", punch: "fltPunch", sunset: "fltSunset" };
-const CAP_ANIMS = [["none", "an2None"], ["pop", "an2Pop"], ["fade", "an2Fade"], ["slide", "an2Slide"], ["bounce", "an2Bounce"], ["zoom", "an2Zoom"], ["karaoke", "an2Kara"], ["words", "an2Words"], ["boxhl", "an2Box"], ["type", "an2Type"]];
+const CAP_ANIMS = [["none", "an2None"], ["pop", "an2Pop"], ["fade", "an2Fade"], ["slide", "an2Slide"], ["bounce", "an2Bounce"], ["zoom", "an2Zoom"], ["karaoke", "an2Kara"], ["words", "an2Words"], ["boxhl", "an2Box"], ["type", "an2Type"], ["slam", "an2Slam"], ["shake", "an2Shake"], ["rise", "an2Rise"]];
 function renderFxPanel() {
   if (!S.video || !S.scene) return;
   const fx = S.scene.fx || Sc.cleanFx(null);
@@ -3422,7 +3584,7 @@ function toggleHideVideo(on = !(S.scene && S.scene.hideVideo)) {
   if (!S.video || !S.scene) return;
   let sc = S.scene;
   if (on && sc.format === "original") sc = Sc.withFormat(sc, "9:16", S.video.w, S.video.h);
-  setScene({ ...sc, hideVideo: on }); snap(); renderSceneUi();
+  setScene({ ...sc, hideVideo: on }); snap(); renderSceneUi(); renderHideState(); renderTimeline();
   toast(t(on ? "videoHidden" : "videoShown"), 3000);
 }
 $("#hideVid").onchange = e => toggleHideVideo(e.target.checked);
@@ -3605,15 +3767,18 @@ function renderVidFx() {
   const set = (id, v, txt) => { const el = $("#" + id); if (document.activeElement !== el) el.value = v; $("#" + id + "V").textContent = txt; };
   set("fxVdur", fx.vdur, fx.vdur.toFixed(1) + " s"); $("#fxVdur").disabled = fx.vin === "none" && fx.vout === "none";
   set("fxVig", fx.vignette, Math.round(fx.vignette * 100) + "%"); set("fxGrain", fx.grain, Math.round(fx.grain * 100) + "%"); set("fxShake", fx.shake, Math.round(fx.shake * 100) + "%");
+  for (const [id, k] of [["fxGlitch", "glitch"], ["fxVhs", "vhs"], ["fxLeak", "leak"], ["fxPunch", "punch"]]) set(id, fx[k], Math.round(fx[k] * 100) + "%");
+  $("#fxBars").checked = !!fx.bars;
 }
 for (const box of ["#fxVin", "#fxVout"]) $(box).onclick = e => { const b = e.target.closest("[data-va]"); if (!b) return; setFx(b.dataset.k, b.dataset.va); renderVidFx(); snap(); seek(b.dataset.k === "vin" ? S.trim.a : Math.max(S.trim.a, S.trim.b - 1.2)); };
-for (const [id, k] of [["fxVdur", "vdur"], ["fxVig", "vignette"], ["fxGrain", "grain"], ["fxShake", "shake"]]) {
+$("#fxBars").onchange = e => { setFx("bars", e.target.checked); renderVidFx(); snap(); };
+for (const [id, k] of [["fxVdur", "vdur"], ["fxVig", "vignette"], ["fxGrain", "grain"], ["fxShake", "shake"], ["fxGlitch", "glitch"], ["fxVhs", "vhs"], ["fxLeak", "leak"], ["fxPunch", "punch"]]) {
   $("#" + id).oninput = e => { setFx(k, num(e.target.value)); renderVidFx(); };
   $("#" + id).onchange = () => snap();
 }
 
 /* ---------- titles: animation in and out as moving tiles ---------- */
-const TX_IN = [["none", "an2None"], ["fade", "an2Fade"], ["pop", "an2Pop"], ["bounce", "an2Bounce"], ["zoom", "an2Zoom"], ["slide", "an2Slide"], ["down", "anDown"], ["type", "an2Type"]];
+const TX_IN = [["none", "an2None"], ["fade", "an2Fade"], ["pop", "an2Pop"], ["bounce", "an2Bounce"], ["zoom", "an2Zoom"], ["slide", "an2Slide"], ["down", "anDown"], ["type", "an2Type"], ["slam", "an2Slam"], ["shake", "an2Shake"], ["rise", "an2Rise"]];
 const TX_OUT = [["none", "an2None"], ["fade", "an2Fade"], ["pop", "an2Pop"], ["zoom", "an2Zoom"], ["slide", "an2Slide"], ["down", "anDown"]];
 function renderTextAnimTiles() {
   const l = S.scene && S.scene.texts.find(x => x.id === S.selText);
@@ -3633,6 +3798,48 @@ for (const box of ["#txAnimT", "#txOutT"]) $(box).onclick = e => {
   changed(); snap(); renderTextAnimTiles();
   const l = S.scene.texts.find(x => x.id === S.selText);     // show it: jump to where it starts (or a moment before it ends)
   if (l) seek(k === "anim" ? (l.from || 0) : Math.max(l.from || 0, (l.to == null ? S.video.dur : l.to) - 0.6));
+};
+
+/* ---------- Elements: animated stickers and your own picture (stickers.js draws them) ---------- */
+function renderElements() {
+  const g = $("#elGrid"); if (!g || g.dataset.done === SET.ui) return;
+  g.dataset.done = SET.ui; g.innerHTML = "";
+  for (const st of STICKERS) {
+    const b = document.createElement("button"); b.className = "eltile"; b.dataset.st = st;
+    const cv = document.createElement("canvas"); cv.width = 168; cv.height = 96; b.appendChild(cv);
+    const nm = document.createElement("span"); nm.textContent = t("el_" + st); b.appendChild(nm);
+    g.appendChild(b);
+    const l = Sc.cleanText({ kind: "sticker", st, size: st === "progress" ? 9 : 14, text: (STICKER_TEXT[SET.ui] || STICKER_TEXT.bs)[st] || "", lang: SET.ui });
+    const x = cv.getContext("2d"); x.translate(84, 48); try { drawElement(x, l, 168, 96, st === "sub" ? 0.2 : 1.2, Infinity, 0.6, SET.ui); } catch (e) {}
+  }
+}
+function addElement(kind, st, img) {
+  if (!S.scene || S.scene.texts.length >= Sc.MAX_TEXTS) { toast(t("elFull"), 4000); return; }
+  const now = clamp(ct(), 0, S.video.dur), wide = st === "progress";
+  const l = Sc.newText({
+    kind, st, img, lang: SET.ui, text: kind === "sticker" ? ((STICKER_TEXT[SET.ui] || STICKER_TEXT.bs)[st] || "") : "",
+    x: 0.5, y: wide ? 0.97 : st === "sub" || st === "like" || st === "follow" ? 0.72 : 0.4,
+    size: wide ? 1.2 : kind === "image" ? 5 : 3.2, color: st === "bell" || st === "sub" ? "#ff3b30" : st === "circle" || st === "arrow" ? "#facc15" : "#ff3b30",
+    anim: st === "progress" ? "fade" : "pop", out: "fade",
+    from: wide ? null : +now.toFixed(2), to: wide ? null : +Math.min(S.video.dur, now + (st === "sub" ? 3.5 : 3)).toFixed(2),
+  });
+  S.selText = l.id; setScene({ ...S.scene, texts: [...S.scene.texts, l] }); snap();
+  switchTab("text"); seek(l.from || ct()); toast(t("elAdded"), 4000);
+}
+$("#elGrid").onclick = e => { const b = e.target.closest("[data-st]"); if (b) addElement("sticker", b.dataset.st); };
+$("#elImgBtn").onclick = () => $("#elImgIn").click();
+$("#elImgIn").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    // the picture is made smaller (at most 640 px) and kept in the project as PNG, so transparency stays
+    const bmp = await createImageBitmap(f), k = Math.min(1, 640 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    let url = c.toDataURL("image/png"); if (url.length > 880000) url = c.toDataURL("image/webp", 0.85);
+    if (url.length > 880000) { toast(t("elTooBig"), 5000); return; }
+    imageFor(url); await new Promise(r => setTimeout(r, 30));
+    addElement("image", "", url);
+  } catch (err) { toast(t("elBad"), 5000); }
 };
 
 /* ---------- start ---------- */

@@ -634,3 +634,80 @@ button.brand:hover{background:var(--pan2)}
 .thandle{bottom:auto;height:78px}
 .tile .sw.vanv{background:#0b0e14;filter:none}
 .tile .sw.vanv i{background:linear-gradient(135deg,#f59e0b,#ec4899 55%,#6366f1)}
+/* v27: the settings window keeps one size whatever section or engine is shown (only its content scrolls) */
+.setcard{height:min(760px,92vh);display:flex;flex-direction:column}
+.setcard .setlayout{flex:1;min-height:0}
+.setcard .setbody{max-height:none;height:100%;scrollbar-gutter:stable}
+.setcard>.actions{flex:0 0 auto}
+/* v27: the engine card's Cloudflare bar uses the header meter's colours */
+.ebar i{background:var(--ok,#3ecf8e)}.ebar.warn i{background:#f5b83d}.ebar.bad i{background:var(--bad)}
+/* v27: the app name in the header */
+button.brand{gap:10px;font-size:15.5px;font-weight:700;letter-spacing:-.01em}
+button.brand .logo{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,var(--ac),#a78bfa);color:#fff;display:grid;place-items:center;box-shadow:0 4px 14px color-mix(in srgb,var(--ac) 35%,transparent)}
+button.brand .bn{display:flex;align-items:baseline;gap:4px}
+button.brand .bn em{font-style:normal;font-weight:500;color:var(--mu)}
+/* v27: buttons with an icon and a label line up on one line */
+.btn,.mini,.act{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn svg,.mini svg,.act svg{flex:0 0 auto;display:block}
+/* v27: picture and sound rows like a video editor: film strip and sound wave, fade handles, the hidden video */
+#tl{height:202px}
+#tlFilm,#tlAudWave{position:absolute;left:0;width:100%;pointer-events:none;z-index:0}
+#tlFilm{top:80px;height:24px;opacity:.85;border-radius:4px}
+#tlAudWave{top:106px;height:24px}
+.tlb.pic{top:80px;height:24px;background:transparent;border:2px solid #60a5fa;box-shadow:none;z-index:1}
+.tlb.pic.hid{background:repeating-linear-gradient(135deg,#0b0e14cc 0 6px,#0b0e1499 6px 12px);border-color:#f87171}
+.tlb.aud{top:106px;height:24px;background:color-mix(in srgb,#34d399 18%,transparent);border:2px solid #34d399;z-index:1}
+.tlb.pic .tlbl,.tlb.aud .tlbl{line-height:20px;color:#fff;text-shadow:0 1px 2px #000}
+.tlb.aud .ramp{position:absolute;inset:0;pointer-events:none;background:#0b0e14b3;clip-path:polygon(0 0,var(--fi) 0,0 100%,100% 100%,calc(100% - var(--fo)) 0,100% 0,100% 100%,0 100%);opacity:.85}
+.tlb.aud .ramp{clip-path:polygon(0 0,var(--fi) 0,0 100%);}
+.tlb.aud::after{content:"";position:absolute;inset:0;pointer-events:none;background:#0b0e14b3;clip-path:polygon(calc(100% - var(--fo)) 0,100% 0,100% 100%)}
+.tlb .fh{position:absolute;top:-6px;width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid #34d399;cursor:ew-resize;z-index:4}
+.tlb.pic .hl,.tlb.pic .hr,.tlb.aud .hl,.tlb.aud .hr{width:9px;background:currentColor;opacity:.95}
+.tlb.pic{color:#60a5fa}.tlb.aud{color:#34d399}
+.tlb.cap{top:134px}.tlb.cov{top:156px}.tlb.txt{top:178px}
+.tllabels .lp,.tllabels .la{height:24px;line-height:24px;margin-top:2px;display:flex;align-items:center;gap:4px}
+.lpeye{background:none;border:0;color:var(--mu);cursor:pointer;padding:2px;border-radius:5px;display:inline-flex}
+.lpeye:hover{background:var(--pan2);color:var(--tx)}.lpeye.on{color:#f87171}
+.thandle{height:78px}
+/* v27: the selected caption on the timeline */
+.tlb.cap.sel{outline:2px solid #fff;outline-offset:1px;box-shadow:0 0 0 4px color-mix(in srgb,var(--ac) 55%,transparent),0 4px 12px #0008;z-index:5;filter:brightness(1.2)}
+/* v27: where the clip is */
+.tf-lab{position:absolute;top:-17px;left:50%;transform:translateX(-50%);background:#facc15;color:#111;font-size:10.5px;font-weight:700;padding:1px 8px;border-radius:999px;white-space:nowrap;pointer-events:none}
+.tlmini{display:flex;align-items:center;gap:10px;margin:0 0 6px 66px;font-size:11.5px;color:var(--mu)}
+.mm-bar{position:relative;flex:1;height:8px;border-radius:4px;background:var(--field);overflow:hidden}
+.mm-win{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--mu) 35%,transparent)}
+.mm-clip{position:absolute;top:0;bottom:0;background:#facc15;border-radius:2px}
+.mm-t{white-space:nowrap}
+/* v27: hide the video, as a clear switch */
+.hidecard{display:flex;align-items:center;gap:12px;padding:12px;border:1.5px solid var(--line2);border-radius:14px;background:var(--pan2);cursor:pointer;margin-bottom:12px}
+.hidecard input{display:none}
+.hidecard .hc-ic{display:grid;place-items:center;width:38px;height:38px;border-radius:11px;background:var(--field);color:var(--mu);flex:0 0 auto}
+.hidecard .hc-t{display:flex;flex-direction:column;gap:2px;flex:1}.hidecard .hc-t b{font-size:13.5px}
+.hidecard .hc-sw{width:40px;height:22px;border-radius:11px;background:var(--field);border:1px solid var(--line2);position:relative;flex:0 0 auto;transition:background .15s}
+.hidecard .hc-sw i{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
+.hidecard.on{border-color:#f87171;background:color-mix(in srgb,#f87171 10%,var(--pan2))}
+.hidecard.on .hc-ic{background:#f87171;color:#fff}.hidecard.on .hc-sw{background:#f87171}.hidecard.on .hc-sw i{left:20px}
+.hidbadge{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:9;display:flex;align-items:center;gap:6px;background:#f87171;color:#fff;font-size:12px;font-weight:600;padding:5px 12px;border-radius:999px;pointer-events:none;box-shadow:0 4px 14px #0006}
+#stageWrap{position:relative}
+/* v27: tiles of the new caption animations */
+.anv-slam{animation:aSlam 1.6s infinite}.anv-shake{animation:aShake 1.6s infinite}.anv-rise{animation:aRise 1.6s infinite}
+@keyframes aSlam{0%,8%{transform:scale(2.2);opacity:0}22%{transform:scale(.9);opacity:1}30%,100%{transform:scale(1);opacity:1}}
+@keyframes aShake{0%,8%{transform:none;opacity:0}12%{opacity:1;transform:translateX(4px)}16%{transform:translateX(-4px)}20%{transform:translateX(3px)}24%{transform:translateX(-2px)}28%,100%{transform:none;opacity:1}}
+@keyframes aRise{0%,8%{transform:translateY(14px);opacity:0}28%{transform:translateY(-2px);opacity:1}36%,100%{transform:none;opacity:1}}
+/* v27: Elements */
+.elgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:14px}
+.eltile{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px;border:1px solid var(--line);border-radius:12px;background:var(--pan2);color:var(--tx);cursor:pointer;font:inherit;font-size:12px;transition:transform .12s,border-color .12s}
+.eltile:hover{transform:translateY(-2px);border-color:var(--ac)}
+.eltile canvas{width:100%;height:auto;aspect-ratio:168/96;border-radius:8px;background:repeating-conic-gradient(#1b2030 0 25%,#151925 0 50%) 0 0/16px 16px}
+.tlb.txt.el{background:repeating-linear-gradient(135deg,var(--lt) 0 6px,color-mix(in srgb,var(--lt) 70%,#fff) 6px 12px)}
+#txProps.iselement .txonly{display:none}
+#txProps.isimage .txtext{display:none}
+/* v27: clips screen: three steps, the chosen suggestion, the preview position on the strip */
+.cvsteps{display:flex;gap:10px;list-style:none;margin:0 0 14px;padding:0;flex-wrap:wrap}
+.cvsteps li{flex:1 1 240px;display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--pan2);font-size:12.5px;color:var(--mu)}
+.cvsteps li b{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--ac);color:var(--on-ac);flex:0 0 auto;font-size:12px}
+.cstrip{height:36px;cursor:pointer}
+.cstrip i.sel{background:#facc15;box-shadow:0 0 0 2px #fff;z-index:2}
+.cstrip-ph{position:absolute;top:0;bottom:0;width:2px;background:#fff;pointer-events:none;z-index:3;left:0}
+.cand{cursor:pointer;transition:border-color .12s,box-shadow .12s}
+.cand.sel{border-color:#facc15;box-shadow:0 0 0 2px color-mix(in srgb,#facc15 45%,transparent)}
