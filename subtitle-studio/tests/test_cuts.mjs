@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import * as X from "../public/js/features/cuts.js";
+assert.deepEqual(X.cleanCuts([{ a: 5, b: 3 }, { a: 4, b: 6 }, { a: 9, b: 9.1 }, { a: 20, b: 30 }], 25), [{ a: 3, b: 6 }, { a: 20, b: 25 }]);
+assert.deepEqual(X.keptPieces(0, 10, [{ a: 2, b: 4 }, { a: 6, b: 7 }]), [[0, 2], [4, 6], [7, 10]]);
+assert.deepEqual(X.keptPieces(3, 10, [{ a: 2, b: 4 }]), [[4, 10]]);
+assert.equal(X.keptLength(0, 10, [{ a: 2, b: 4 }, { a: 6, b: 7 }]), 7);
+assert.equal(X.outTime(5, 0, 10, [{ a: 2, b: 4 }]), 3); assert.equal(X.outTime(3, 0, 10, [{ a: 2, b: 4 }]), null);
+assert.equal(X.outTime(4, 0, 10, [{ a: 2, b: 4 }]), 2);
+const caps = [{ s: 0.5, e: 1.5, t: "a" }, { s: 2.2, e: 3.8, t: "inside" }, { s: 3, e: 5, t: "over" }, { s: 8, e: 9, t: "after" }];
+assert.deepEqual(X.mapItems(caps, 0, 10, [{ a: 2, b: 4 }]), [{ s: 0.5, e: 1.5, t: "a" }, { s: 2, e: 3, t: "over" }, { s: 6, e: 7, t: "after" }]);
+assert.equal(X.skipTo(2.5, [{ a: 2, b: 4 }]), 4); assert.equal(X.skipTo(4.5, [{ a: 2, b: 4 }]), null);
+console.log("CUTS tests passed");

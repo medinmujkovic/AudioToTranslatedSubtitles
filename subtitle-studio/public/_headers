@@ -1,0 +1,10 @@
+# Security headers for every file of the page (Cloudflare reads this file for the static assets).
+# Content-Security-Policy: the page may only talk to the services it uses, and run only its own scripts
+# (plus the Whisper library from jsDelivr). If something stops working after a change, open the browser console,
+# look for "Content-Security-Policy", and add the missing address here (or delete this file to switch the policy off).
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self' https://*.workers.dev https://api.groq.com https://generativelanguage.googleapis.com https://translate.googleapis.com https://api.mymemory.translated.net https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
