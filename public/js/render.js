@@ -139,11 +139,13 @@ export function drawCaption(ctx, W, H, cue, t, st, anchor) {
   const cy = clamp(zone.cy - num(cue.raise) / 100 * H, blockH / 2, H - blockH / 2);
   const kara = WORD_ANIMS.includes(st.anim);
   const textKind = useBox && (st.anim === "slide" || st.anim === "down") ? "fade" : st.anim;
-  const an = animState(textKind, rel, dur, H);
+  // the caption's exit (the same exits as titles), in the last 0.35 s of its time
+  const an0 = animState(textKind, rel, dur, H), ex = textOut({ out: st.out, to: cue.e }, t);
+  const an = { ...an0, a: an0.a * ex.a, sc: an0.sc * ex.sc, dy: an0.dy + ex.dy * H };
   if (useBox) {
     const bw = Math.min(bw0, W * 0.98);
     const boxA = kara ? animState(st.anim === "karaoke" ? "karaoke" : "fade", rel, dur, H).a : (st.anim !== "none" ? animState("fade", rel, dur, H).a : 1);
-    ctx.globalAlpha = clamp(boxA, 0, 1) * clamp(num(st.boxOpacity, 0.7), 0, 1);
+    ctx.globalAlpha = clamp(boxA * ex.a, 0, 1) * clamp(num(st.boxOpacity, 0.7), 0, 1);
     ctx.fillStyle = st.boxColor || "#000000";
     roundRect(ctx, cx - bw / 2, cy - bh / 2, bw, bh, RAD * fs);
     ctx.fill();
@@ -308,14 +310,22 @@ export function drawTextLayer(ctx, W, H, l, t, state) {
 }
 
 function drawSceneFrame(ctx, W, H, video, t, state) {
-  const sc = state.scene, src = state.src || {};
-  const vw = video.videoWidth || src.w || W, vh = video.videoHeight || src.h || H;
-  const hasPic = state.hasVideo !== false && video.videoWidth > 0;
-  ctx.save(); ctx.filter = "none"; ctx.globalAlpha = 1;
-  drawBackground(ctx, W, H, sc.bg, video, vw, vh, hasPic, state.imgs, state.bgVideo);
-  const r = boxRect(sc, W, H), cr = cropRect(sc, W, H, src.w || vw, src.h || vh);
+  const sc = state.scene;
+  // a picture or another video can take the recording's place in the box: then the box, crop and effects work on it
+  const m = state.mainEl, useMain = sc.main && sc.main.type !== "video" && m && (m.naturalWidth || m.videoWidth);
+  if (useMain) { video = m; }
+  const src = useMain ? { w: m.naturalWidth || m.videoWidth, h: m.naturalHeight || m.videoHeight } : (state.src || {});
+  const vw = video.videoWidth || video.naturalWidth || src.w || W, vh = video.videoHeight || video.naturalHeight || src.h || H;
+  const hasPic = useMain ? true : state.hasVideo !== false && video.videoWidth > 0;
   // the picture can be shown only for a part of the clip (its own range on the timeline); outside it the background shows
   const picOff = state.vr && (t < state.vr[0] || t > state.vr[1]);
+  ctx.save(); ctx.filter = "none"; ctx.globalAlpha = 1;
+  // with no video in the box the colour filter goes on the background, so the effects still change the picture
+  const fx0 = sc.fx || {}, fBg = (sc.hideVideo || picOff) ? filterCss(fx0.filter, fx0.amt == null ? 1 : fx0.amt) : "";
+  if (fBg && "filter" in ctx) ctx.filter = fBg;
+  drawBackground(ctx, W, H, sc.bg, video, vw, vh, hasPic, state.imgs, state.bgVideo);
+  ctx.filter = "none";
+  const r = boxRect(sc, W, H), cr = cropRect(sc, W, H, src.w || vw, src.h || vh);
   if (sc.hideVideo || picOff) {             // the video is hidden, only its sound is used
     ctx.restore();
     drawOverlays(ctx, W, H, sc.fx, t);
@@ -326,7 +336,7 @@ function drawSceneFrame(ctx, W, H, video, t, state) {
   const a = mk("boxA", r.w, r.h), ax = a.getContext("2d");
   ax.fillStyle = "#000"; ax.fillRect(0, 0, r.w, r.h);
   if (hasPic) {
-    const kx = vw / (src.w || vw), ky = vh / (src.h || vh);        // the file may be shown at another size than the one measured at loading
+    const kx = useMain ? 1 : vw / (src.w || vw), ky = useMain ? 1 : vh / (src.h || vh);        // the file may be shown at another size than the one measured at loading
     // the slow camera move takes a smaller part of the picture around the same centre; the colour filter is drawn with it
     const fx = sc.fx || {}, z = kbScale(fx.kb, t - num(state.kbFrom, 0), num(state.dur, 0)), f = filterCss(fx.filter, fx.amt == null ? 1 : fx.amt);
     const sw = cr.sw / z, sh = cr.sh / z, sx = cr.sx + (cr.sw - sw) / 2, sy = cr.sy + (cr.sh - sh) / 2;
@@ -355,6 +365,20 @@ function drawSceneFrame(ctx, W, H, video, t, state) {
   drawOverlays(ctx, W, H, fx, t);
   for (const l of sc.texts || []) drawTextLayer(ctx, W, H, l, t, state);
   return r;
+}
+// A small moving preview of the picture effects for the tiles in the Effects panel: a sample picture
+// (a sky and a speaker) with the same drawing code as the export.
+export function previewFx(ctx, W, H, fx, t) {
+  const sc = 1 + (fx.punch > 0 ? (punchAt(fx.punch, t % 2, [0]) - 1) : 0), [shx, shy] = shakeAt(fx.shake, t);
+  ctx.save(); ctx.clearRect(0, 0, W, H);
+  ctx.translate(W / 2 + shx * W, H / 2 + shy * H); ctx.scale(sc, sc); ctx.translate(-W / 2, -H / 2);
+  const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#3b82f6"); g.addColorStop(0.6, "#a78bfa"); g.addColorStop(1, "#f59e0b");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#1f2937"; ctx.beginPath(); ctx.arc(W / 2, H * 0.42, H * 0.16, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(W / 2, H * 1.02, W * 0.26, H * 0.42, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  drawGlitch(ctx, W, H, { x: 0, y: 0, w: W, h: H }, { glitch: fx.glitch > 0 ? Math.max(fx.glitch, 0.8) : 0 }, t);
+  drawOverlays(ctx, W, H, fx, t);
 }
 // Glitch: in short bursts the picture splits into colour copies and a few strips slide sideways
 function drawGlitch(ctx, W, H, r, fx, t) {

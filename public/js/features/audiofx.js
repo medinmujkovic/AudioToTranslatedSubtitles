@@ -14,10 +14,12 @@ export function cleanAv(r) {
   return {
     aud: rng(r.aud), pic: rng(r.pic),
     gain: clamp(num(r.gain, 1), 0, 3), fin: clamp(num(r.fin, 0), 0, 5), fout: clamp(num(r.fout, 0), 0, 5), norm: !!r.norm,
+    // the sound moved in time against the picture (seconds; + later, - earlier): the sound is then its own track
+    shift: Math.round(clamp(num(r.shift, 0), -30, 30) * 100) / 100,
     music: m ? { name: String(m.name || "").slice(0, 120), gain: clamp(num(m.gain, 0.25), 0, 1.5), duck: m.duck !== false } : null,
   };
 }
-export const isPlainAv = av => !av || (!av.aud && !av.pic && av.gain === 1 && !av.fin && !av.fout && !av.norm && !av.music);
+export const isPlainAv = av => !av || (!av.aud && !av.pic && av.gain === 1 && !av.fin && !av.fout && !av.norm && !av.music && !av.shift);
 
 // The volume of the clip's own sound at time tc. clip: [a, b] of the clip (the trim). The fades start at the sound's range.
 export function gainAt(tc, av, clip) {

@@ -141,3 +141,12 @@ Ako `/api/health` nije dostupan (stariji raspored), stranica traži odvojene Wor
 * Novi efekti u `scene.fx`: `glitch`, `vhs`, `leak` (svjetlosni odsjaj), `bars` (kino trake: 2.39:1 za široki kadar, tanje za uspravni) i `punch` (zum na početku svake rečenice, iz `capStarts`). Nove animacije titlova i naslova: `slam`, `shake`, `rise`.
 * Vremenska linija: red Slika prikazuje sličice videa (`buildFilm`), red Zvuk talas i ručke za pojačavanje i stišavanje. Okvir klipa ima natpis s vremenima, a za klip iz dugog snimka iznad je traka cijelog snimka (`renderClipPlace`). Otvoreni titl je označen na liniji (`markSelCap`).
 * Ekran klipova: tri koraka na vrhu, prijedlozi po vremenu kao početna vrijednost, klik na traku snimka bira prijedlog na tom mjestu (`selectCand`), a pregled označava prijedlog koji se pušta.
+
+## v28: paneli u svojim fajlovima, projekti na serveru, okvir videa
+
+* `public/js/panels/`: sedam dijelova uređivača premješteno je iz `app.js` u svoje module (zvuk, izrez, efekti, animacije naslova, elementi, jezici, AI kartica). Svaki ima `init(deps)`, a `app.js` mu na startu daje tačno ono što koristi (`PANEL_DEPS`, spisak izračunat parserom). Funkcije koje ostatak `app.js` poziva ostale su pod istim imenom kao omotači. Ostatak `app.js` se dijeli istim putem, dio po dio.
+* Projekti na serveru: `worker/index.js` ima `/api/sync` (D1 baza vezana kao `DB`, vidi komentar u `wrangler.jsonc`), `features/cloud.js` je klijent. Na server ide samo projekat (bez videa), pod ličnim ključem od 32 znaka; server čuva samo SHA-256 otisak ključa. Najviše 400 KB po projektu i 200 projekata po ključu. Bez D1 veze stranica kaže da čuvanje na serveru nije uključeno.
+* `scene.main`: u okviru videa može biti originalni snimak, slika (čuva se u projektu) ili drugi video (ne čuva se). Okvir, izrez i efekti rade na onome što je u okviru; zvuk je uvijek iz snimka. Kad videa nema u okviru, filter boje ide na pozadinu.
+* `av.shift`: zvuk se može pomjeriti u vremenu prema slici (srednji dio reda Zvuk). Pregled tada utiša video i pušta zvuk iz skrivene kopije; izvoz čita svaki dio s pomjerenog mjesta (`clipSound`).
+* Makaze: dio se za uklanjanje označava samo kad su makaze uključene; inače prevlačenje po redu Snimak samo pomjera kursor. Delete briše ono što je zadnje izabrano (titl, naslov ili element, zamagljivanje).
+* Plejer: skok 5 s, traka klipa s vremenom pod mišem, jačina pregleda, cijeli ekran (F). Zatvoren prozor zaustavlja svoj video.

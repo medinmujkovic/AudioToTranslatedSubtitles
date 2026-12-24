@@ -711,3 +711,67 @@ button.brand .bn em{font-style:normal;font-weight:500;color:var(--mu)}
 .cstrip-ph{position:absolute;top:0;bottom:0;width:2px;background:#fff;pointer-events:none;z-index:3;left:0}
 .cand{cursor:pointer;transition:border-color .12s,box-shadow .12s}
 .cand.sel{border-color:#facc15;box-shadow:0 0 0 2px color-mix(in srgb,#facc15 45%,transparent)}
+/* v28: caption tools as two cards, the scissors, disabled steps */
+.toolcards{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.toolcard{border:1px solid var(--line);border-radius:12px;background:var(--pan2);padding:10px;display:flex;flex-direction:column;gap:8px}
+.tc-h{display:flex;gap:8px;align-items:flex-start}.tc-h b{display:block;font-size:13px}.tc-h .small{display:block;line-height:1.35}
+.tc-ic{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:color-mix(in srgb,var(--ac) 20%,transparent);color:var(--ac);flex:0 0 auto}
+.tc-ic.warn{background:color-mix(in srgb,#f5b83d 22%,transparent);color:#f5b83d}
+.tc-b{display:flex;flex-wrap:wrap;gap:6px}
+.tlcut.on{background:#f87171;color:#fff;border-color:#f87171}
+#tl.cutmode #wave{cursor:crosshair;outline:1px dashed #f87171}
+.stepb:disabled{opacity:.4;cursor:not-allowed}
+.engsub.idle{opacity:.45}.engsub.idle:hover{opacity:.8}
+/* v28: effect tiles; animation tiles never push the panel sideways */
+.fxtiles{grid-template-columns:repeat(4,1fr)!important;margin-bottom:10px}
+.tile.fxt .sw{height:auto;aspect-ratio:120/68;width:100%;border-radius:8px;display:block}
+.tile.fxt.on{outline:2px solid var(--ac);outline-offset:1px}
+.tiles{overflow:hidden}.tile{overflow:hidden;min-width:0}.tile .sw{overflow:hidden;contain:paint}
+.panel{overflow-x:hidden}
+/* v28: the app's mark and name */
+button.brand .logo{background:none;box-shadow:none;width:30px;height:30px;display:block}
+button.brand .logo svg{display:block;filter:drop-shadow(0 4px 10px rgba(168,85,247,.35))}
+button.brand .bn{display:flex;align-items:baseline;gap:5px;font-size:16px;letter-spacing:-.02em}
+button.brand .bn b{font-weight:800}
+.bn em,.hero-t em{font-style:normal;font-weight:800;background:linear-gradient(90deg,#818cf8,#c084fc,#f472b6);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero{display:flex;align-items:center;gap:18px;max-width:640px;margin:6px auto 18px}
+.hero-logo svg{display:block;filter:drop-shadow(0 10px 28px rgba(168,85,247,.45))}
+.hero-t{margin:0;font-size:34px;letter-spacing:-.03em;line-height:1.05}.hero-t b{font-weight:800}
+.hero-s{margin:6px 0 0;color:var(--mu);font-size:14px;line-height:1.45}
+/* v28: player bar */
+.playrow{gap:8px;align-items:center}
+.playrow #play{width:42px;height:42px;border-radius:50%;background:var(--ac);color:var(--on-ac);border:0;box-shadow:0 6px 18px color-mix(in srgb,var(--ac) 40%,transparent)}
+.playrow #time{font-variant-numeric:tabular-nums;font-size:12.5px;color:var(--mu);white-space:nowrap}
+.pscrub{position:relative;flex:1 1 200px;min-width:120px;height:18px;cursor:pointer;display:flex;align-items:center}
+.pscrub::before{content:"";position:absolute;left:0;right:0;height:5px;border-radius:3px;background:var(--field)}
+.ps-fill{position:absolute;left:0;height:5px;border-radius:3px;background:var(--ac)}
+.ps-knob{position:absolute;width:13px;height:13px;margin-left:-6.5px;border-radius:50%;background:#fff;box-shadow:0 1px 4px #0008;transition:transform .1s}
+.pscrub:hover .ps-knob{transform:scale(1.2)}
+.ps-tip{position:absolute;bottom:20px;transform:translateX(-50%);background:#000c;color:#fff;font-size:11px;padding:2px 6px;border-radius:5px;white-space:nowrap;pointer-events:none}
+.pvol{display:inline-flex;align-items:center;gap:4px}.pvol input{width:70px;accent-color:var(--ac)}
+#pMute.off{color:#f87171}
+/* full screen: the picture fills the screen, the player bar stays at the bottom */
+body.fs #editor{background:#000}
+body.fs #editor{display:block!important;width:100vw;height:100vh;padding:0}
+body.fs #rail,body.fs #editor>.right,body.fs #fmtBar,body.fs #quick,body.fs .tlwrap,body.fs .tltools,body.fs #tlHint{display:none!important}
+body.fs #editor>.left{width:100%;height:100%;padding:12px 12px 70px;box-sizing:border-box}
+body.fs #stageRow{height:100%}body.fs #stageWrap{height:100%;width:100%}
+body.fs .playrow{position:fixed;left:0;right:0;bottom:0;padding:10px 18px;background:linear-gradient(transparent,#000d);z-index:50}
+.playrow .spacer{flex:0 0 4px}
+.playrow .pscrub{flex:1 1 auto;min-width:160px}
+.tile .sw.vanv{position:relative;display:block!important;height:46px}
+.tile .sw.vanv i{position:absolute;inset:18% 22%;width:auto;height:auto}
+.pscrub::before{background:rgba(255,255,255,.18)}
+/* v28: how it looks in the app (preview only) */
+#safeProto{position:absolute;inset:0;pointer-events:none;z-index:6;filter:drop-shadow(0 1px 2px #000a)}
+#safeProto svg{display:block}
+.tlb.aud.moved{border-style:dashed}
+.tlb.aud.moved::before{content:attr(data-shift);position:absolute;right:8px;top:0;line-height:20px;font-size:10.5px;font-weight:700;color:#fff;text-shadow:0 1px 2px #000;pointer-events:none}
+/* v28: projects on the server */
+.cloudkey{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--pan2);margin:10px 0}
+.cloudkey code{font:600 13px/1.2 ui-monospace,monospace;letter-spacing:.04em;user-select:all;flex:1}
+.cloudother{display:flex;gap:6px;margin-top:8px}.cloudother input{flex:1;background:var(--field);border:1px solid var(--line);border-radius:8px;padding:6px 10px;color:var(--tx);font:13px ui-monospace,monospace}
+.cloudact{display:flex;align-items:center;gap:10px;margin:10px 0}
+.cloudlist{display:flex;flex-direction:column;gap:6px;max-height:40vh;overflow:auto}
+.batchbar .bb-ic{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:var(--ac);color:var(--on-ac)}
+.batchbar .bb-t{display:flex;flex-direction:column;gap:1px}

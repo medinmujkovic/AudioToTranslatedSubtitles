@@ -21,6 +21,8 @@ const P = {
   gear: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.6"/><path d="M19.20 12.00L21.60 12.00M17.09 17.09L18.79 18.79M12.00 19.20L12.00 21.60M6.91 17.09L5.21 18.79M4.80 12.00L2.40 12.00M6.91 6.91L5.21 5.21M12.00 4.80L12.00 2.40M17.09 6.91L18.79 5.21" stroke-width="3.2"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 015 .5c0 1.5-2.5 2-2.5 3.5M12 17h.01"/>',
   rocket: '<path d="M5 15c-1 1-1.5 3.5-1.5 5.5 2 0 4.5-.5 5.5-1.5M9 15l-3-3c1.5-4 5-8 11-8 0 6-4 9.5-8 11z"/><circle cx="14.5" cy="9.5" r="1.5"/>',
+  expand: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+  shrink: '<path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>',
   star: '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>',
   pen: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
@@ -69,3 +71,11 @@ export function paintIcons(root = document) {
     el.dataset.icDone = el.dataset.ic;
   });
 }
+
+// The app's own mark: a rounded square in the brand gradient with a play shape and two caption lines (original drawing)
+export const LOGO = size => `<svg width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true">
+<defs><linearGradient id="lg${size}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6366f1"/><stop offset=".55" stop-color="#a855f7"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs>
+<rect x="2" y="2" width="60" height="60" rx="18" fill="url(#lg${size})"/>
+<path d="M25 15.5v19l15-9.5z" fill="#fff"/>
+<rect x="14" y="41" width="36" height="5" rx="2.5" fill="#fff"/><rect x="20" y="49" width="24" height="4.5" rx="2.25" fill="#fff" opacity=".7"/>
+</svg>`;

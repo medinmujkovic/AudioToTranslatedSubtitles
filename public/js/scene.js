@@ -121,6 +121,14 @@ export function textOut(l, t) {
   else if (l.out === "down") r.dy = -0.03 * (1 - e);
   return r;
 }
+// What the video box shows. "video": the recording itself; "image": a picture (kept in the project);
+// "clip": another video file (not kept: it has to be added again after the project is opened). The sound is always the recording's.
+export function cleanMain(m) {
+  m = m && typeof m === "object" ? m : {};
+  const type = ["video", "image", "clip"].includes(m.type) ? m.type : "video";
+  const img = type === "image" && typeof m.img === "string" && /^data:image\/(png|jpeg|webp|gif);base64,/.test(m.img) && m.img.length < 2500000 ? m.img : "";
+  return { type: type === "image" && !img ? "video" : type, img, name: String(m.name || "").slice(0, 120) };
+}
 export function cleanCrop(c) {
   c = c && typeof c === "object" ? c : {};
   let l = clamp(num(c.l, 0), 0, 0.45), r = clamp(num(c.r, 0), 0, 0.45), t = clamp(num(c.t, 0), 0, 0.45), b = clamp(num(c.b, 0), 0, 0.45);
@@ -218,6 +226,7 @@ export function cleanScene(raw, srcW = 1920, srcH = 1080) {
     fx: cleanFx(r.fx),
     hideVideo: !!r.hideVideo,     // only the sound of the video is used: the picture is the background, the texts and the captions
     crop: cleanCrop(r.crop),      // the edges of the recording cut away before it is fitted into the box (fractions of the picture)
+    main: cleanMain(r.main),      // what is shown in the video box: the recording, or a picture or another video in its place
   };
 }
 export function cleanFx(f) {
@@ -238,7 +247,7 @@ export function isIdentity(scene) {
   const b = scene.box;
   return scene.format === "original" && !(scene.texts && scene.texts.length) && !!b &&
     Math.abs(b.x - 0.5) < 1e-6 && Math.abs(b.y - 0.5) < 1e-6 && Math.abs(b.w - 1) < 1e-6 && Math.abs(b.h - 1) < 1e-6 &&
-    scene.zoom === 1 && !scene.px && !scene.py && !scene.radius && !scene.hideVideo && !hasCrop(scene.crop) &&
+    scene.zoom === 1 && !scene.px && !scene.py && !scene.radius && !scene.hideVideo && !hasCrop(scene.crop) && !(scene.main && scene.main.type !== "video") &&
     !(scene.fx && ((scene.fx.filter && scene.fx.filter !== "none") || (scene.fx.kb && scene.fx.kb !== "none") ||
       (scene.fx.vin && scene.fx.vin !== "none") || (scene.fx.vout && scene.fx.vout !== "none") || scene.fx.vignette > 0 || scene.fx.grain > 0 || scene.fx.shake > 0 ||
       scene.fx.glitch > 0 || scene.fx.vhs > 0 || scene.fx.leak > 0 || scene.fx.bars || scene.fx.punch > 0));

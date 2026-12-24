@@ -12,20 +12,29 @@ import * as K from "./clipper.js";
 import * as Cap from "./captions.js";
 import { peaks } from "./wave.js";
 import * as A from "./asr.js";
-import { drawFrame, cellRatio, rgba, coverVisible, captionZone, captionXRange, captionInAppZone, typeCount, typedLines, WORD_ANIMS, makeMeasure, PADX, PADY, RAD } from "./render.js";
+import { previewFx, drawFrame, cellRatio, rgba, coverVisible, captionZone, captionXRange, captionInAppZone, typeCount, typedLines, WORD_ANIMS, makeMeasure, PADX, PADY, RAD } from "./render.js";
 import * as Sc from "./scene.js";
 import { googleTranslate, myMemoryTranslate, chain, withTimeout } from "./translate.js";
 import * as Sy from "./sync.js";
-import { paintIcons, icon } from "./icons.js";
+import { paintIcons, icon, LOGO } from "./icons.js";
 import { ask } from "./ui/modal.js";
 import { enhanceRanges } from "./ui/numfield.js";
 import { tour } from "./ui/tour.js";
 import { readSound } from "./features/audioread.js";
 import * as AF from "./features/audiofx.js";
+import * as CL from "./features/cloud.js";
 import { STICKERS, STICKER_TEXT, elementSize, drawElement, imageFor } from "./stickers.js";
 import * as P from "./features/projects.js";
 import * as X from "./features/cuts.js";
 import * as U from "./features/usage.js";
+import { init as init_sound } from "./panels/sound.js";
+import { init as init_crop } from "./panels/crop.js";
+import { init as init_effects } from "./panels/effects.js";
+import { init as init_titleanims } from "./panels/titleanims.js";
+import { init as init_elements } from "./panels/elements.js";
+import { init as init_languages } from "./panels/languages.js";
+import { init as init_aicard } from "./panels/aicard.js";
+
 // the app's own question window: a question, a main button, Cancel (no browser dialogs)
 const confirmBox = (q, o = {}) => ask({ title: q, ok: o.ok || t("yesGo"), cancel: t("cancel"), danger: !!o.danger, ic: o.ic || (o.danger ? "trash" : "help") });
 const promptBox = (q, o = {}) => ask({ title: q, ok: o.ok || t("save"), cancel: t("cancel"), input: o.ph || "", value: o.value || "", ic: o.ic || "edit" });
@@ -114,6 +123,11 @@ const S = {
   scene: null, trim: null, selText: null, exCaps: "with", safe: "tikreels",
 };
 window.__ss = S; // for tests
+// which kind of thing was picked last (for the Delete key): set whenever a caption, a title or a cover-up is picked
+for (const [k, tag] of [["selText", "text"], ["sel", "cover"], ["openSeg", "cap"]]) {
+  let v = S[k];
+  Object.defineProperty(S, k, { get: () => v, set: x => { v = x; if (x) S.lastPick = tag; }, enumerable: true, configurable: true });
+}
 
 const vid = $("#vid"), stage = $("#stage"), layer = $("#layer");
 let curCue = null, lastKey = "", lastCv = "", lastSeg = -1, noAnim = false, kara = [], saveTimer = null;
@@ -148,7 +162,11 @@ function toast(msg, ms = 4500, key) {
   while (box.children.length > 3) box.firstChild.remove();
 }
 const show = id => { $("#" + id).hidden = false; };
-const hide = id => { $("#" + id).hidden = true; };
+// a closed window stops any video or sound playing inside it (the export result, a preview)
+const stopMedia = el => el && el.querySelectorAll("video, audio").forEach(m => { try { m.pause(); } catch (e) {} });
+const hide = id => { const el = $("#" + id); el.hidden = true; stopMedia(el); };
+// every window, however it is closed (button, Escape, Back), stops its media
+new MutationObserver(ms => ms.forEach(m => { if (m.target.hidden) stopMedia(m.target); })).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
 $$("[data-close]").forEach(b => b.addEventListener("click", () => {
   hide(b.dataset.close);
   if (b.dataset.close === "mdClip") $("#clipVid").pause();
@@ -539,6 +557,7 @@ $("#brandHome").onclick = goHome;
 /* ---------- views ---------- */
 function setStep(n) {
   $$("#steps li").forEach(li => { const k = +li.dataset.step; li.classList.toggle("on", k === n); li.classList.toggle("done", k < n); });
+  renderSteps();
 }
 // steps: 1 Open (home, chooser, clips), 2 Frame, 3 Captions, 4 Export (set while the export dialog is open)
 const viewStep = () => S.view === "editor" ? 2 : 1;
@@ -1040,6 +1059,44 @@ $("#projGrid").onclick = async e => {
     pendingProject = { key, ...k }; $("#fileIn").click();
   }
 };
+/* ---------- projects on the server (features/cloud.js, worker /api/sync) ---------- */
+function cloudKey() { if (!CL.validKey(SET.syncKey)) { SET.syncKey = CL.makeKey(); saveSet(); } return SET.syncKey; }
+async function openCloud() {
+  $("#cloudKey").textContent = CL.showKey(cloudKey()); show("mdCloud"); await renderCloud();
+}
+async function renderCloud() {
+  const box = $("#cloudList"), st = $("#cloudState"); box.innerHTML = ""; st.textContent = t("cloudLoading");
+  let items;
+  try { items = await CL.list(cloudKey()); }
+  catch (e) { st.textContent = e.code === 501 ? t("cloudNotSet") : t("cloudErr", e.message); $("#cloudUpAll").disabled = e.code === 501; return; }
+  $("#cloudUpAll").disabled = false;
+  st.textContent = items.length ? t("cloudCount", items.length) : t("cloudNone");
+  const local = new Set(storeKeys());
+  for (const it of items) {
+    const row = document.createElement("div"); row.className = "brow";
+    const nm = document.createElement("span"); nm.textContent = (it.name || it.pid) + "  ·  " + P.ago(it.updated, Date.now(), SET.ui) + "  ·  " + Math.max(1, Math.round(it.size / 1024)) + " KB"; row.appendChild(nm);
+    const get = document.createElement("button"); get.className = "btn sm"; get.textContent = t(local.has(it.pid) ? "cloudGetAgain" : "cloudGet");
+    get.onclick = async () => { try { const pr = P.fromFile(await CL.get(cloudKey(), it.pid)); store.set(pr.key, pr.raw); renderProjects(); toast(t("projImported", pr.name), 5000); renderCloud(); } catch (e) { toast(t("cloudErr", e.message), 6000); } };
+    const del = document.createElement("button"); del.className = "ib sm bad"; del.innerHTML = icon("trash", 14); del.title = t("cloudDel");
+    del.onclick = async () => { if (!(await confirmBox(t("cloudDelQ", it.name || it.pid), { danger: true, ic: "trash" }))) return; try { await CL.remove(cloudKey(), it.pid); renderCloud(); } catch (e) { toast(t("cloudErr", e.message), 6000); } };
+    row.append(get, del); box.appendChild(row);
+  }
+}
+$("#projCloud").onclick = openCloud;
+$("#cloudCopy").onclick = () => { navigator.clipboard.writeText(CL.showKey(cloudKey())).then(() => toast(t("cloudCopied"), 4000)).catch(() => {}); };
+$("#cloudUse").onclick = () => {
+  const k = CL.cleanKey($("#cloudKeyIn").value);
+  if (!CL.validKey(k)) { toast(t("cloudBadKey"), 4000); return; }
+  SET.syncKey = k; saveSet(); $("#cloudKeyIn").value = ""; $("#cloudKey").textContent = CL.showKey(k); renderCloud();
+};
+$("#cloudUpAll").onclick = async () => {
+  const keys = P.listProjects(storeKeys(), k => store.get(k, "")).map(p => p.key);
+  if (!keys.length) { toast(t("cloudNothing"), 4000); return; }
+  let ok = 0, err = "";
+  $("#cloudUpAll").disabled = true; $("#cloudState").textContent = t("cloudSaving");
+  for (const k of keys) { try { await CL.put(cloudKey(), CL.pidFor(k), P.toFile(k, store.get(k, "{}"))); ok++; } catch (e) { err = e.message; } }
+  $("#cloudUpAll").disabled = false; toast(err ? t("cloudErr", err) : t("cloudSaved", ok), 6000); renderCloud();
+};
 $("#projImport").onclick = () => $("#projFileIn").click();
 $("#projFileIn").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
@@ -1163,7 +1220,7 @@ function paintScene() {
 }
 function sceneState(captions) {
   return { cues: captions ? buildCues(true) : [], style: capStyle(), covers: S.covers, imgs: S.imgs, anchor: anchorVid(), scene: S.scene,
-    src: { w: S.video.w, h: S.video.h }, hasVideo: S.video.hasVideo !== false, showCaptions: captions, bgVideo: bgClip.el, dur: S.trim ? S.trim.b - S.trim.a : S.video.dur, kbFrom: S.trim ? S.trim.a : 0,
+    src: { w: S.video.w, h: S.video.h }, hasVideo: S.video.hasVideo !== false, showCaptions: captions, bgVideo: bgClip.el, mainEl: mainEl(), dur: S.trim ? S.trim.b - S.trim.a : S.video.dur, kbFrom: S.trim ? S.trim.a : 0,
     vr: S.av && S.av.pic ? S.av.pic : null, capStarts: S.segs.map(g => num(g.s)) };
 }
 function applySceneStage() {
@@ -1291,7 +1348,7 @@ function renderHideState() {
 }
 $("#tlEye").onclick = () => toggleHideVideo(!(S.scene && S.scene.hideVideo));
 function renderFramePanel() {
-  renderHideState();
+  renderHideState(); renderMainPick();
   if (!S.scene || !S.video) return;
   renderCropPanel(); if (S.tab === "text") renderTextAnimTiles();
   const sc = S.scene, bg = sc.bg, set = (id, v) => { const el = $("#" + id); if (document.activeElement !== el) el.value = v; };
@@ -1350,7 +1407,35 @@ function renderSafeUi() {
     st(".sbl", { width: p(z.l), top: p(z.t), bottom: p(z.b) }); st(".sbr", { width: p(z.r), top: p(z.t), bottom: p(z.b) });
   }
   updZoneWarn();
+  renderProto(vert);
 }
+/* A preview of how the video looks inside the app: a generic, original drawing of the usual buttons
+   (no real logos): the like, comment, save and share column, the name and description, the M_sound.music line
+   and "liked by friends". Only over the preview, never in the export. */
+function renderProto(vert) {
+  const el = $("#safeProto"), on = vert && SET.safeProto && S.safe !== "none";
+  $("#safeProtoOn").checked = !!SET.safeProto; el.hidden = !on; if (!on) return;
+  const yt = S.safe === "shorts", ig = S.safe === "reels";
+  const ico = (y, path, n) => `<g transform="translate(0,${y})"><path d="${path}" fill="#fff" stroke="#0006" stroke-width=".6"/><text x="12" y="34" text-anchor="middle" font-size="7.5" fill="#fff" font-weight="700">${n}</text></g>`;
+  const heart = "M12 21s-8-5.2-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.8-8 11-8 11z";
+  const bubble = "M4 5h16v11H9l-5 4z", mark = "M6 3h12v18l-6-4-6 4z", share = "M13 4l8 7-8 7v-4c-5 0-8 1.5-10 5 0-6 3-10 10-11z";
+  el.innerHTML = `<svg viewBox="0 0 180 320" preserveAspectRatio="none" width="100%" height="100%">
+    <g opacity=".92" font-family="system-ui, sans-serif">
+      <text x="90" y="16" text-anchor="middle" font-size="8" fill="#fff" font-weight="700">${t(yt ? "prShorts" : "prTop")}</text>
+      <g transform="translate(150,${yt ? 150 : 120}) scale(.95)">
+        <circle cx="12" cy="0" r="11" fill="#9ca3af" stroke="#fff" stroke-width="1.2"/><circle cx="12" cy="11" r="4" fill="${ig ? "#fff" : "#ef4444"}"/><text x="12" y="13.6" text-anchor="middle" font-size="7" fill="${ig ? "#000" : "#fff"}" font-weight="800">+</text>
+        ${ico(24, heart, "24,1k")}${ico(64, bubble, "312")}${ico(104, mark, "1.204")}${ico(144, share, t("prShare"))}
+      </g>
+      <g transform="translate(10,${yt ? 270 : 250})">
+        <circle cx="7" cy="-3" r="7" fill="#9ca3af"/><text x="18" y="0" font-size="8.5" fill="#fff" font-weight="800">@${t("prUser")}</text>
+        <rect x="${yt ? 70 : 64}" y="-8" width="30" height="11" rx="3" fill="${yt ? "#fff" : "none"}" stroke="#fff" stroke-width=".8"/><text x="${yt ? 85 : 79}" y="0" text-anchor="middle" font-size="6.5" fill="${yt ? "#000" : "#fff"}" font-weight="700">${t(yt ? "prSub" : "prFollow")}</text>
+        <text x="0" y="16" font-size="7.5" fill="#fff">${t("prDesc")}</text>
+        <g transform="translate(0,26)"><circle cx="4" cy="-2.5" r="3" fill="#f472b6"/><circle cx="8" cy="-2.5" r="3" fill="#60a5fa"/><text x="14" y="0" font-size="6.8" fill="#fff">${t("prFriends")}</text></g>
+        <text x="0" y="40" font-size="6.8" fill="#fff">\u266A ${t("prSound")}</text>
+      </g>
+    </g></svg>`;
+}
+$("#safeProtoOn").onchange = e => { SET.safeProto = e.target.checked; saveSet(); renderSafeUi(); };
 $("#safeSel").onchange = e => { S.safe = cleanSafe(e.target.value); SET.safe = S.safe; saveSet(); renderSafeUi(); changed(); snap(); };
 $("#safeShow").onchange = e => { SET.safeShow = e.target.checked; saveSet(); renderSafeUi(); };
 $$("#bgSeg button").forEach(b => b.onclick = () => {
@@ -1533,6 +1618,33 @@ $("#play").onclick = togglePlay;
 vid.addEventListener("click", togglePlay);
 vid.addEventListener("play", updPlay); vid.addEventListener("pause", updPlay);
 $("#speed").onchange = e => { vid.playbackRate = num(e.target.value, 1); };
+/* ---------- the player: skip, a scrub bar of the clip with the time under the pointer, volume, full screen ---------- */
+S.userVol = 1;
+$("#pBack").onclick = () => seek(clamp(ct() - 5, S.trim ? S.trim.a : 0, S.video.dur));
+$("#pFwd").onclick = () => seek(clamp(ct() + 5, 0, S.trim ? S.trim.b : S.video.dur));
+$("#pVol").oninput = e => { S.userVol = num(e.target.value, 1); renderVol(); };
+$("#pMute").onclick = () => { S.userVol = S.userVol > 0 ? 0 : 1; $("#pVol").value = S.userVol; renderVol(); };
+function renderVol() { $("#pMute").innerHTML = icon(S.userVol > 0 ? "M_sound.music" : "eyeoff", 15); $("#pMute").classList.toggle("off", S.userVol === 0); }
+const scrubRange = () => S.trim ? [S.trim.a, S.trim.b] : [0, S.video ? S.video.dur : 0];
+function scrubAt(ev) { const r = $("#pScrub").getBoundingClientRect(), [a, b] = scrubRange(); return a + clamp((ev.clientX - r.left) / r.width, 0, 1) * (b - a); }
+$("#pScrub").addEventListener("pointerdown", e => { if (!S.video) return; seek(scrubAt(e)); trackPointer(ev => seek(scrubAt(ev)), () => {}); });
+$("#pScrub").addEventListener("pointermove", e => { if (!S.video) return; const tip = $("#psTip"), r = $("#pScrub").getBoundingClientRect(); tip.hidden = false; tip.textContent = fmt(scrubAt(e) - scrubRange()[0]); tip.style.left = clamp(e.clientX - r.left, 0, r.width) + "px"; });
+$("#pScrub").addEventListener("pointerleave", () => { $("#psTip").hidden = true; });
+function renderScrub(tm) {
+  const [a, b] = scrubRange(), f = b > a ? clamp((tm - a) / (b - a), 0, 1) : 0;
+  $("#psFill").style.width = (f * 100) + "%"; $("#psKnob").style.left = (f * 100) + "%";
+}
+// full screen: the picture and the player bar fill the screen; Esc or the button leaves it
+const fsEl = () => $("#editor");
+function toggleFull() {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else if (fsEl().requestFullscreen) fsEl().requestFullscreen().catch(() => toast(t("fsNo"), 3000));
+}
+$("#pFull").onclick = toggleFull;
+document.addEventListener("fullscreenchange", () => {
+  const on = !!document.fullscreenElement; document.body.classList.toggle("fs", on);
+  $("#pFull").innerHTML = icon(on ? "shrink" : "expand", 16); setTimeout(fit, 60);
+});
 // A text field keeps the keyboard until something else takes it. The timeline never takes focus (it handles the mouse itself), so a click anywhere
 // outside the fields lets go of the field: Ctrl+Z, I, O and the space bar then reach the editor.
 document.addEventListener("focusin", e => { const el = e.target; if (el && el.dataset && /^(textarea|input)$/i.test(el.tagName)) el.dataset.v0 = el.value; });
@@ -1552,11 +1664,14 @@ document.addEventListener("keydown", e => {
   }
   if (typing || !S.video || S.view !== "editor" || S.busy) return;
   if (e.code === "Space" && tag !== "select" && tag !== "button") { e.preventDefault(); togglePlay(); }
+  else if ((e.key === "f" || e.key === "F") && !e.ctrlKey && !e.metaKey) { e.preventDefault(); toggleFull(); }
   else if ((e.key === "Delete" || e.key === "Backspace") && S.cutSel) { e.preventDefault(); cutSelection(); }
   else if (e.key === "Escape" && S.cutSel) { S.cutSel = null; renderCuts(); }
-  else if (e.key === "Delete" && S.tab === "hide" && S.sel) deleteCover(S.sel);
-  else if (e.key === "Delete" && PIC_TABS.includes(S.tab) && S.selText) deleteText(S.selText);
-  else if (e.key === "Delete" && (S.tab === "lines" || S.tab === "look") && S.openSeg) capDelete(S.openSeg);
+  // Delete removes the thing picked last: a cover-up, a title or element, or a caption
+  else if ((e.key === "Delete" || e.key === "Backspace") && S.lastPick === "cover" && S.sel) { e.preventDefault(); deleteCover(S.sel); }
+  else if ((e.key === "Delete" || e.key === "Backspace") && S.lastPick === "text" && S.selText) { e.preventDefault(); deleteText(S.selText); toast(t("delDone"), 3000, "del"); }
+  else if ((e.key === "Delete" || e.key === "Backspace") && S.lastPick === "cap" && S.openSeg) { e.preventDefault(); capDelete(S.openSeg); toast(t("delDone"), 3000, "del"); }
+  else if ((e.key === "Delete" || e.key === "Backspace") && S.av && S.av.music && S.tab === "audio") { e.preventDefault(); $("#auMusicDel").click(); }
   else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "s") capSplit();
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") { e.preventDefault(); dupSelected(); }
   else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "i") setTrim("in");
@@ -1600,6 +1715,7 @@ function renderTimeline() {
     d.style.left = (s / D * 100) + "%"; d.style.width = Math.max((e - s) / D * 100, 0.3) + "%";
     d.title = t(k === "pic" ? "tlPicTip" : "tlAudTip");
     const hid = k === "pic" && S.scene && S.scene.hideVideo;
+    if (k === "aud" && S.av.shift) { d.classList.add("moved"); d.dataset.shift = (S.av.shift > 0 ? "+" : "") + S.av.shift.toFixed(2) + " s"; }
     if (hid) d.classList.add("hid");
     const lab = document.createElement("span"); lab.className = "tlbl"; lab.textContent = k === "pic" ? (hid ? t("tlPicHidden") : "") : (S.av.gain === 0 ? t("auMuted") : Math.round(S.av.gain * 100) + "%" + (S.av.music ? "  +  " + t("auMusic") : ""));
     d.appendChild(lab); edges(d);
@@ -1681,7 +1797,7 @@ function dragAv(e, blk) {
     }, () => { changed(); snap(); });
     return true;
   }
-  const A = S.trim.a, B = S.trim.b, [s0, e0] = S.av[k] || [A, B];
+  const A = S.trim.a, B = S.trim.b, [s0, e0] = S.av[k] || [A, B], sh0 = S.av.shift || 0;
   let moved = false;
   const set = (a, b) => {
     a = Math.round(a * 10) / 10; b = Math.round(b * 10) / 10;
@@ -1694,13 +1810,26 @@ function dragAv(e, blk) {
     const dt = (ev.clientX - x0) / r0.width * D, MIN = 0.3;
     if (h === "s") set(clamp(s0 + dt, A, e0 - MIN), e0);
     else if (h === "e") set(s0, clamp(e0 + dt, s0 + MIN, B));
+    else if (k === "aud") {
+      // the whole sound block moves: its content moves in time and its place on the timeline with it (cut at the clip ends)
+      const sh = Math.round(clamp(sh0 + dt, -30, 30) * 100) / 100, d = sh - sh0, a = clamp(s0 + d, A, B - 0.3), b = clamp(e0 + d, a + 0.3, B);
+      S.av = { ...S.av, shift: sh, aud: a <= A + 0.05 && b >= B - 0.05 ? null : [Math.round(a * 10) / 10, Math.round(b * 10) / 10] }; renderTimeline(); drawAudWave(); toast(t("audShift", (S.av.shift > 0 ? "+" : "") + S.av.shift.toFixed(2)), 1500, "shift"); }
     else { const len = e0 - s0, a = clamp(s0 + dt, A, B - len); set(a, a + len); }
-    seek(h === "e" ? (S.av[k] || [A, B])[1] - 0.05 : (S.av[k] || [A, B])[0]);
+    if (h || k !== "aud") seek(h === "e" ? (S.av[k] || [A, B])[1] - 0.05 : (S.av[k] || [A, B])[0]);
   };
-  trackPointer(move, () => { if (!moved) { switchTab(k === "aud" ? "audio" : "frame"); seek(clamp((x0 - r0.left) / r0.width, 0, 1) * D); return; } changed(); snap(); renderAudioPanel(); });
+  trackPointer(move, () => {
+    if (!moved) {
+      // two clicks in a row on the same row: it becomes whole again (and the sound goes back to its place)
+      const now = performance.now();
+      if (dragAv.last && dragAv.last.k === k && now - dragAv.last.at < 400) { dragAv.last = null; S.av = { ...S.av, [k]: null, ...(k === "aud" ? { shift: 0 } : {}) }; renderTimeline(); pvDirty = true; changed(); snap(); renderAudioPanel(); return; }
+      dragAv.last = { k, at: now };
+      switchTab(k === "aud" ? "audio" : "frame"); seek(clamp((x0 - r0.left) / r0.width, 0, 1) * D); return;
+    }
+    changed(); snap(); renderAudioPanel();
+  });
   return true;
 }
-$("#tlBlocks").addEventListener("dblclick", e => { const b = e.target.closest(".tlb[data-av]"); if (!b) return; S.av = { ...S.av, [b.dataset.av]: null }; renderTimeline(); pvDirty = true; changed(); snap(); });
+$("#tlBlocks").addEventListener("dblclick", e => { const b = e.target.closest(".tlb[data-av]"); if (!b) return; S.av = { ...S.av, [b.dataset.av]: null, ...(b.dataset.av === "aud" ? { shift: 0 } : {}) }; renderTimeline(); pvDirty = true; changed(); snap(); });
 // A cover-up or a title on the timeline: drag the block to move it in time, drag an edge to change its start or end (a click selects it).
 function dragSpan(e, blk) {
   const D = S.video.dur, isCov = !!blk.dataset.cov, id = blk.dataset.cov || blk.dataset.tx;
@@ -1738,7 +1867,10 @@ $("#tl").addEventListener("pointerdown", e => {
   if (e.target.closest && e.target.closest("#cutSel")) return;
   // the Video row (the waveform): a drag marks a part to cut out
   const wr = $("#wave").getBoundingClientRect();
-  if (!S.busy && e.clientY >= wr.top && e.clientY <= wr.bottom && !e.target.closest(".tlb")) { dragCutSel(e); return; }
+  if (!S.busy && e.clientY >= wr.top && e.clientY <= wr.bottom && !e.target.closest(".tlb")) {
+    if (S.cutMode) { dragCutSel(e); return; }
+    scrubWave(e); return;
+  }
   const go = ev => { const r = tl.getBoundingClientRect(); seek(clamp((ev.clientX - r.left) / r.width, 0, 1) * S.video.dur); };
   const avb = e.target.closest && e.target.closest(".tlb[data-av]");
   if (avb && !S.busy && dragAv(e, avb)) return;
@@ -1780,6 +1912,16 @@ $("#cutsLayer").addEventListener("pointerdown", e => {
   S.cuts = S.cuts.filter((_, i) => i !== +b.dataset.i); renderTrim(); changed(); snap();
 });
 // a drag along the Video row marks a part; a plain click there still moves the playhead
+// without the scissors a drag on the recording row only moves the playhead (nothing can be removed by accident)
+function scrubWave(e) {
+  const tl = $("#tl"), at = ev => clamp((ev.clientX - tl.getBoundingClientRect().left) / tl.getBoundingClientRect().width, 0, 1) * S.video.dur;
+  seek(at(e)); trackPointer(ev => seek(at(ev)), () => {});
+}
+function setCutMode(on) {
+  S.cutMode = !!on; $("#tlCut").classList.toggle("on", S.cutMode); $("#tl").classList.toggle("cutmode", S.cutMode);
+  if (!S.cutMode && S.cutSel) { S.cutSel = null; renderCuts(); }
+  if (S.cutMode) toast(t("cutModeOn"), 4000, "cutmode");
+}
 function dragCutSel(e) {
   const tl = $("#tl"), r0 = tl.getBoundingClientRect(), D = S.video.dur, x0 = e.clientX;
   const at = ev => clamp((ev.clientX - tl.getBoundingClientRect().left) / tl.getBoundingClientRect().width, 0, 1) * D;
@@ -1801,7 +1943,7 @@ const WAVE_MAX_BYTES = 300e6;
 let waveTimer = 0;
 function drawWave() {
   const cv = $("#wave"); if (!cv) return;
-  const w = Math.max(1, Math.round(cv.clientWidth)), h = Math.max(1, Math.round(cv.clientHeight));
+  const w = Math.max(1, Math.min(16000, Math.round(cv.clientWidth))), h = Math.max(1, Math.round(cv.clientHeight));
   if (cv.width !== w) cv.width = w; if (cv.height !== h) cv.height = h;
   const x = cv.getContext("2d"); x.clearRect(0, 0, w, h);
   if (!S.video || !S.audio16 || S.audioFor !== S.url) return;
@@ -1832,7 +1974,7 @@ async function buildFilm() {
 }
 function drawFilm() {
   const cv = $("#tlFilm"); if (!cv) return;
-  const w = Math.max(1, Math.round(cv.clientWidth)), h = Math.max(1, Math.round(cv.clientHeight));
+  const w = Math.max(1, Math.min(16000, Math.round(cv.clientWidth))), h = Math.max(1, Math.round(cv.clientHeight));
   if (cv.width !== w) cv.width = w; if (cv.height !== h) cv.height = h;
   const x = cv.getContext("2d"); x.clearRect(0, 0, w, h);
   if (!FILM.frames.length) return;
@@ -1841,11 +1983,11 @@ function drawFilm() {
 }
 function drawAudWave() {
   const cv = $("#tlAudWave"); if (!cv) return;
-  const w = Math.max(1, Math.round(cv.clientWidth)), h = Math.max(1, Math.round(cv.clientHeight));
+  const w = Math.max(1, Math.min(16000, Math.round(cv.clientWidth))), h = Math.max(1, Math.round(cv.clientHeight));
   if (cv.width !== w) cv.width = w; if (cv.height !== h) cv.height = h;
   const x = cv.getContext("2d"); x.clearRect(0, 0, w, h);
   if (!S.video || !S.audio16 || S.audioFor !== S.url) return;
-  const pk = peaks(S.audio16, 16000, S.video.off, S.video.dur, w);
+  const pk = peaks(S.audio16, 16000, S.video.off - ((S.av && S.av.shift) || 0), S.video.dur, w);
   x.fillStyle = "#34d399"; x.globalAlpha = 0.5;
   for (let i = 0; i < w; i++) { const v = Math.max(1, pk[i] * (h - 4)); x.fillRect(i, h - 2 - v, 1, v); }
 }
@@ -2447,30 +2589,8 @@ async function polishTr(list, src, tgt, notes) {
   } catch (e) { if (e.message === "cancelled") throw e; notes.push("Gemini: " + e.message); return 0; }
 }
 
-/* ---------- the AI card in Captions: correct the recognised text, improve the translation, or copy everything for any AI chat ---------- */
-function renderAi() {
-  const has = S.segs.some(g => (g.src || "").trim());
-  $("#aiCard").hidden = !S.video || !has;
-  $("#aiState").textContent = SET.gkey ? t("aiReady") : t("aiNoKey");
-  $("#aiPolish").disabled = !S.segs.some(g => (g.tr || "").trim());
-}
-async function needKey() {
-  if (SET.gkey) return true;
-  if (await confirmBox(t("aiKeyQ"), { ok: t("setup"), ic: "wand" })) openSetup();
-  return false;
-}
-$("#aiFix").onclick = async () => {
-  if (!(await needKey())) return;
-  const notes = [];
-  try { await runJob(t("aiFixing"), upd => fixTexts(upd, 0.05, 0.95, notes)); renderRows(); changed(); snap(); toast(notes.join(" ") || t("aiDone"), 5000); } catch (e) { reportError(e); }
-};
-$("#aiPolish").onclick = async () => {
-  if (!(await needKey())) return;
-  const notes = [];
-  try { await runJob(t("aiPolishing"), () => polishTr(S.segs, srcCode(), S.tgtLang || SET.tgt, notes)); renderRows(); changed(); snap(); toast(notes.join(" ") || t("aiDone"), 5000); } catch (e) { reportError(e); }
-};
-$("#aiChat").onclick = () => { const d = $("#aiManual"); d.open = true; d.scrollIntoView({ block: "start", behavior: "smooth" }); };
-
+// the AI card in Captions: correct the recognised text, improve the translation, or copy eve: moved to panels/aicard.js
+function renderAi(...a) { return M_aicard.renderAi(...a); }
 /* ---------- correcting the recognized text with Gemini (own key); the lines keep their times, the original stays in g.orig ---------- */
 async function fixTexts(upd, p0, p1, notes) {
   const idx = S.segs.map((g, i) => i).filter(i => (S.segs[i].src || "").trim());
@@ -2589,44 +2709,9 @@ async function extendHeard() {
   toast(added ? t("extendDone", added) : t("extendNone"), 6000);
 }
 
-/* ---------- several languages: the captions on the video are in one of them, the others wait in g.x[lang] ----------
-   A language chip shows its captions on the video; "+" translates all captions into one more language. The SRT export gives one file per language. */
-const capLangs = () => { const set = new Set([S.tgtLang || SET.tgt]); for (const g of S.segs) for (const k of Object.keys(g.x || {})) set.add(k); return [...set].filter(Boolean); };
-function renderLangBar() {
-  const bar = $("#langBar"); if (!bar) return;
-  const has = S.segs.some(g => (g.tr || "").trim()); bar.hidden = !S.video || !has;
-  if (bar.hidden) return;
-  const box = $("#langChips"); box.innerHTML = "";
-  for (const L of capLangs()) {
-    const b = document.createElement("button"); b.className = "chip lang" + (L === S.tgtLang ? " on" : ""); b.dataset.lang = L; b.textContent = langName(L);
-    if (L !== S.tgtLang) { const x = document.createElement("i"); x.className = "lx"; x.dataset.drop = L; x.textContent = "\u00d7"; x.title = t("langDrop"); b.appendChild(x); }
-    box.appendChild(b);
-  }
-  const sel = $("#langAdd"), have = new Set(capLangs());
-  sel.innerHTML = "";
-  const o0 = document.createElement("option"); o0.value = ""; o0.textContent = t("langAddPh"); sel.appendChild(o0);
-  for (const [c] of C.LANGS) if (!have.has(c) && c !== srcCode()) { const o = document.createElement("option"); o.value = c; o.textContent = langName(c); sel.appendChild(o); }
-}
-function showLang(L) {
-  if (!L || L === S.tgtLang) return;
-  for (const g of S.segs) { g.x = g.x || {}; if (S.tgtLang) g.x[S.tgtLang] = g.tr || ""; g.tr = g.x[L] || ""; delete g.x[L]; if (!Object.keys(g.x).length) delete g.x; }
-  S.tgtLang = L; renderRows(); changed(); snap(); renderLangBar();
-}
-$("#langChips").onclick = e => {
-  const x = e.target.closest("[data-drop]");
-  if (x) { e.stopPropagation(); const L = x.dataset.drop; S.segs.forEach(g => { if (g.x) { delete g.x[L]; if (!Object.keys(g.x).length) delete g.x; } }); changed(); snap(); renderLangBar(); return; }
-  const b = e.target.closest("[data-lang]"); if (b) showLang(b.dataset.lang);
-};
-$("#langAdd").onchange = async e => {
-  const L = e.target.value; e.target.value = ""; if (!L || !S.segs.length) return;
-  const notes = [], copy = S.segs.map(g => ({ s: g.s, e: g.e, src: g.src, tr: "" }));
-  try {
-    await runJob(t("langAdding", langName(L)), upd => translateAll(upd, 0.02, 0.98, notes, copy, L));
-    S.segs.forEach((g, i) => { g.x = g.x || {}; g.x[L] = copy[i].tr || ""; });
-    changed(); snap(); renderLangBar(); toast(t("langAdded", langName(L)), 5000);
-  } catch (err) { reportError(err); }
-};
-
+// several languages: the captions on the video are in one of them, the others wait in g.x[la: moved to panels/languages.js
+function renderLangBar(...a) { return M_languages.renderLangBar(...a); }
+function showLang(...a) { return M_languages.showLang(...a); }
 /* ---------- running the pipeline ---------- */
 async function runPipeline(steps) {
   const v = S.video; if (!v) return;
@@ -2692,7 +2777,7 @@ async function recordRange({ from, len, minSide, bps, onFrac, pieces }) {
     let dest = null;
     if (AC) {
       ac = new AC(); await ac.resume().catch(() => {});
-      // this older way of exporting keeps only the volume of the Sound panel (fades, evening out and music need the faster export)
+      // this older way of exporting keeps only the volume of the Sound panel (fades, evening out and M_sound.music need the faster export)
       try { const node = ac.createMediaElementSource(ev); dest = ac.createMediaStreamDestination(); const gn = ac.createGain(); gn.gain.value = S.av ? S.av.gain : 1; node.connect(gn); gn.connect(dest); } catch (e) { dest = null; }
     }
     const stream = cv.captureStream(30);
@@ -2704,6 +2789,8 @@ async function recordRange({ from, len, minSide, bps, onFrac, pieces }) {
     const state = exportState(), off = S.video.off, end = from + len;
     const bgv = state.bgVideo && S.scene && S.scene.bg.type === "clip" ? state.bgVideo : null;
     if (bgv) { syncBg(true, from - off); bgv.play().catch(() => {}); }
+    const mnv = state.mainEl && mainMedia.kind === "clip" ? state.mainEl : null;
+    if (mnv) { syncMain(true, from - off); mnv.play().catch(() => {}); }
     drawFrame(ctx, W, H, ev, from - off, state);
     rec.start(500);
     document.addEventListener("visibilitychange", onVis);
@@ -2788,6 +2875,21 @@ async function soundRange(from, len, sr) {
   const l = ab.getChannelData(0).subarray(a0, a0 + n), r = (ab.numberOfChannels > 1 ? ab.getChannelData(1) : ab.getChannelData(0)).subarray(a0, a0 + n);
   return { l, r, n, sr };
 }
+// The sound for the export. When the sound is moved in time against the picture (Sound row dragged), each part is read
+// from its moved place; before the start of the recording there is silence. Every part keeps its exact length.
+async function clipSound(pieces, sr) {
+  const sh = (S.av && S.av.shift) || 0;
+  if (!sh) return soundPieces(pieces, sr);
+  const total = pieces.reduce((n, [a, b]) => n + Math.round((b - a) * sr), 0), l = new Float32Array(total), r = new Float32Array(total);
+  let o = 0, any = false;
+  for (const [a, b] of pieces) {
+    const n = Math.round((b - a) * sr), from = a - sh, lead = Math.max(0, Math.round(-from * sr));
+    const got = from + (b - a) > 0 ? await soundRange(Math.max(0, from), (b - a) - lead / sr, sr) : null;
+    if (got) { any = true; const k = Math.min(got.n, n - lead); l.set(got.l.subarray(0, k), o + lead); r.set(got.r.subarray(0, k), o + lead); }
+    o += n;
+  }
+  return any ? { l, r, n: total, sr } : null;
+}
 // the sound of several parts of the recording, one after another (the file is decoded once)
 async function soundPieces(pieces, sr) {
   if (pieces.length === 1) return soundRange(pieces[0][0], pieces[0][1] - pieces[0][0], sr);
@@ -2824,7 +2926,7 @@ async function renderOffline({ from, len, minSide, bps, onFrac, noAac, noHw, pie
   try {
     await new Promise((res, rej) => { ev.onloadedmetadata = res; ev.onerror = () => rej(new Error(t("exportOpenFail"))); setTimeout(() => rej(new Error(t("exportOpenFail"))), 20000); });
     onFrac(0.01);
-    const snd = await finishSound(await soundPieces(PIECES, codecs.audio.cfg.sampleRate), PIECES, codecs.audio.cfg.sampleRate, len);
+    const snd = await finishSound(await clipSound(PIECES, codecs.audio.cfg.sampleRate), PIECES, codecs.audio.cfg.sampleRate, len);
     checkCancel(); if (S.expCancel) throw new Error("cancelled");
     const target = new ArrayBufferTarget();
     const muxer = new Muxer({ target, fastStart: "in-memory", firstTimestampBehavior: "offset",
@@ -2851,10 +2953,13 @@ async function renderOffline({ from, len, minSide, bps, onFrac, noAac, noHw, pie
     const srcT = i => { const k = pieceOf(i); return Math.min(PIECES[k][1], PIECES[k][0] + i * DT - OS[k]); };
     const bgv = state.bgVideo && S.scene && S.scene.bg.type === "clip" ? state.bgVideo : null;
     if (bgv) { syncBg(true, from - off); bgv.play().catch(() => {}); }
+    const mnv = state.mainEl && mainMedia.kind === "clip" ? state.mainEl : null;
+    if (mnv) { syncMain(true, from - off); mnv.play().catch(() => {}); }
     let nextI = 0;
     const emit = async () => {
       const st = srcT(nextI);
       if (bgv) { bgv.playbackRate = ev.playbackRate || 1; syncBg(false, st - off); }
+      if (mnv) { mnv.playbackRate = ev.playbackRate || 1; syncMain(false, st - off); }
       drawFrame(ctx, W, H, ev, st - off, state);
       const fr = new VideoFrame(cv, { timestamp: Math.round(nextI * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
       venc.encode(fr, { keyFrame: nextI % 60 === 0 }); fr.close();
@@ -2984,7 +3089,7 @@ function exThumb() {
 // only the sound of the clip (the cut parts left out): M4A, or WAV where the browser has no AAC encoder
 async function exportAudio() {
   const off0 = S.video.off, pieces = X.keptPieces(S.trim.a, S.trim.b, S.cuts || []).map(([a, b]) => [a + off0, b + off0]);
-  const snd = await finishSound(await soundPieces(pieces, 48000), pieces, 48000, pieces.reduce((n, [a, b]) => n + b - a, 0));
+  const snd = await finishSound(await clipSound(pieces, 48000), pieces, 48000, pieces.reduce((n, [a, b]) => n + b - a, 0));
   if (!snd) throw new Error(t("noAudio"));
   try {
     if (!window.AudioEncoder) throw new Error("no encoder");
@@ -3120,7 +3225,7 @@ function showBatch(done, stopped) {
 $("#batchDlAll").onclick = async () => { for (const a of $$("#batchList a")) { a.click(); await new Promise(r => setTimeout(r, 700)); } };
 const srtT = x => { let ms = Math.round(Math.max(0, x) * 1000); const h = Math.floor(ms / 3600000); ms %= 3600000; const m = Math.floor(ms / 60000); ms %= 60000; const s = Math.floor(ms / 1000); ms %= 1000; const p = (n, l = 2) => String(n).padStart(l, "0"); return p(h) + ":" + p(m) + ":" + p(s) + "," + p(ms, 3); };
 $("#btnSrt").onclick = () => {
-  const langs = capLangs(), keep = S.tgtLang;
+  const langs = M_languages.capLangs(), keep = S.tgtLang;
   if (langs.length > 1) {          // one SRT per language: each language is put on the video for a moment, its file made, then the first one comes back
     for (const L of langs) { showLang(L); srtFile(L); }
     showLang(keep); toast(t("srtMany", langs.length), 5000); return;
@@ -3133,7 +3238,7 @@ function srtFile(L) {
   if (!cues.length) { toast(t("noLinesYet")); return; }
   const txt = cues.map((c, i) => (i + 1) + "\n" + srtT(c.s) + " --> " + srtT(c.e) + "\n" + c.lines.join("\n") + "\n").join("\n");
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: "text/plain;charset=utf-8" }));
-  a.download = baseName() + (capLangs().length > 1 ? "." + L : "") + ".srt"; a.click();
+  a.download = baseName() + (M_languages.capLangs().length > 1 ? "." + L : "") + ".srt"; a.click();
 }
 $("#btnFrame").onclick = async () => {
   if (!S.video) return;
@@ -3268,7 +3373,8 @@ $("#btnGroqTest").onclick = async () => {
 function renderEngPick() {
   const v = $("#setAsr").value;
   $$("#engPick button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
-  $$(".engsub").forEach(d => { d.hidden = !(v === "auto" || d.dataset.for === v); });
+  // the second tab shows the settings of both engines; the ones the chosen engine does not use are dimmed
+  $$(".engsub").forEach(d => { d.hidden = false; d.classList.toggle("idle", !(v === "auto" || d.dataset.for === v)); });
 }
 $("#engPick").onclick = e => { const b = e.target.closest("[data-v]"); if (!b) return; const sel = $("#setAsr"); sel.value = b.dataset.v; sel.dispatchEvent(new Event("change", { bubbles: true })); renderEngPick(); };
 function openSetup() {
@@ -3346,7 +3452,9 @@ function welcome() {
 $("#btnHelp").onclick = () => { renderHelp(); show("mdHelp"); };
 $("#btnTour").onclick = () => runTour();
 $$("#uiSw button").forEach(b => b.onclick = () => { SET.ui = b.dataset.ui; saveSet(); applyUi(); });
+function paintLogos() { $$("[data-logo]").forEach(e => { if (!e.firstChild) e.innerHTML = LOGO(+e.dataset.logo || 30); }); }
 function applyUi() {
+  paintLogos();
   setUi(SET.ui); document.documentElement.lang = SET.ui; applyI18n(document); paintIcons(document); enhanceRanges(document);
   syncLangs(); syncSettings(); renderTpl(); renderRows(); renderCoverPanel(); renderCands(); updPlay(); renderFramePanel();
   if (S.video) { renderTrim(); renderSceneUi(); }
@@ -3383,13 +3491,17 @@ function tick() {
     }
     if (bgClip.el && !vid.paused) syncBg(false);
     previewSound(tm);
+    // the caption's exit in the preview (the canvas export draws the same in render.js)
+    { const sb = $("#sub"), out = S.style && S.style.out;
+      if (out && out !== "none" && curCue) { const ex = Sc.textOut({ out, to: curCue.e }, tm); sb.style.opacity = ex.a < 1 ? ex.a.toFixed(3) : ""; sb.style.translate = ex.dy ? "0 " + (ex.dy * stage.clientHeight).toFixed(1) + "px" : ""; sb.style.scale = ex.sc !== 1 ? ex.sc.toFixed(3) : ""; }
+      else if (sb.style.opacity || sb.style.scale || sb.style.translate) { sb.style.opacity = ""; sb.style.scale = ""; sb.style.translate = ""; } }
     if (!vid.paused && S.cuts && S.cuts.length) { const to = X.skipTo(tm, S.cuts); if (to != null) seek(to); }
     if (typer && typer.spans.length) {
       const c = typer.cue, n = c.s != null ? typeCount(tm - c.s, c.e - c.s, typer.spans.length) : typer.spans.length;
       typer.spans.forEach((sp, i) => { if (sp) sp.style.visibility = i < n ? "visible" : "hidden"; });
     }
     $("#tlHead").style.left = (clamp(tm, 0, D) / D * 100) + "%";
-    $("#time").textContent = fmt(tm) + " / " + fmt(D);
+    $("#time").textContent = fmt(tm) + " / " + fmt(D); renderScrub(tm);
     if (S.tab === "lines") {
       const idx = S.segs.findIndex(g => tm >= g.s && tm < g.e);
       if (idx !== lastSeg) {
@@ -3465,14 +3577,17 @@ renderSnapBtn();
 // Timeline zoom: the timeline gets wider inside its scroll box; Ctrl + wheel zooms around the mouse.
 let tlZ = 1;
 // the longer the recording, the further the timeline can be zoomed in (about 15 s across the whole width at most)
-const tlZoomMax = () => Math.max(8, S.video ? S.video.dur / 15 : 8);
+const tlZoomMax = () => clamp(S.video ? S.video.dur / 15 : 8, 8, 60);
+let zoomRaf = 0;
+const redrawSoon = () => { if (zoomRaf) return; zoomRaf = requestAnimationFrame(() => { zoomRaf = 0; drawWave(); drawFilm(); renderRuler(); }); };
 function setTlZoom(z, atX) {
   const box = $("#tlScroll"), tl = $("#tl"), old = tlZ;
   $("#tlZoom").max = tlZoomMax(); $("#tlZoom").step = "any";
   tlZ = clamp(+z || 1, 1, tlZoomMax()); $("#tlZoom").value = tlZ; $("#tlZoomV").textContent = Math.round(tlZ * 100) + "%";
   const ref = atX == null ? box.clientWidth / 2 : atX, frac = (box.scrollLeft + ref) / Math.max(1, tl.clientWidth);
   tl.style.width = (tlZ * 100) + "%";
-  if (tlZ !== old) { box.scrollLeft = frac * tl.clientWidth - ref; drawWave(); }
+  if (tlZ !== old) { box.scrollLeft = frac * tl.clientWidth - ref; redrawSoon(); }
+  $("#tlZoomIn").disabled = tlZ >= tlZoomMax() - 1e-6; $("#tlZoomOut").disabled = tlZ <= 1 + 1e-6;
 }
 $("#tlZoom").oninput = e => setTlZoom(e.target.value);
 // A clip opens zoomed in on its own part (the rest of the recording is to the left and right, ready to drag into).
@@ -3483,6 +3598,7 @@ function zoomToTrim() {
   const box = $("#tlScroll"), tl = $("#tl");
   box.scrollLeft = ((S.trim.a + S.trim.b) / 2) / D * tl.clientWidth - box.clientWidth / 2;
 }
+$("#tlCut").onclick = () => setCutMode(!S.cutMode);
 $("#tlZoomIn").onclick = () => setTlZoom(tlZ * 1.5);
 $("#tlZoomOut").onclick = () => setTlZoom(tlZ / 1.5);
 $("#tlScroll").addEventListener("wheel", e => {
@@ -3509,7 +3625,18 @@ function renderFxPanel() {
   $$("#fxKb button").forEach(b => b.classList.toggle("on", b.dataset.kb === fx.kb));
   renderVidFx();
 }
+// captions get the same exit animations as titles
+function renderCapOut() {
+  const box = $("#capOutT"); if (!box || !S.style) return; box.innerHTML = "";
+  for (const [id, name] of M_titleanims.TX_OUT) {
+    const b = document.createElement("button"); b.className = "tile sm" + ((S.style.out || "none") === id ? " on" : ""); b.dataset.co = id;
+    b.innerHTML = '<span class="sw anv anv-' + (id === "down" ? "slide" : id) + ' rev"><span>Ab</span><span>cd</span></span><span></span>'; b.lastChild.textContent = t(name);
+    box.appendChild(b);
+  }
+}
+$("#capOutT").onclick = e => { const b = e.target.closest("[data-co]"); if (!b) return; S.style.out = b.dataset.co; syncLook(); changed(); snap(); renderCapOut(); toast(t("capOutSet"), 2500, "capout"); };
 function renderAnimTiles() {
+  renderCapOut();
   const ab = $("#fxAnims"); if (!ab || !S.style) return; ab.innerHTML = "";
   for (const [id, key] of CAP_ANIMS) {
     const b = document.createElement("button"); b.className = "tile" + ((S.style.anim || "none") === id ? " on" : ""); b.dataset.anim = id;
@@ -3553,6 +3680,55 @@ function setBgFile(f) {
   toast(t("bgSet"), 2500);
 }
 // The background video follows the clip: it plays and stops with it and is put back in place when it drifts.
+/* ---------- what the video box shows: the recording, or a picture or another video in its place (the sound stays the recording's) ---------- */
+const mainMedia = { el: null, kind: "", url: "", name: "", img: "" };
+function mainEl() {
+  const m = S.scene && S.scene.main; if (!m || m.type === "video") return null;
+  if (m.type === "image") {
+    if (mainMedia.kind !== "image" || mainMedia.img !== m.img) { const im = new Image(); im.src = m.img; Object.assign(mainMedia, { el: im, kind: "image", img: m.img }); im.onload = () => { pvDirty = true; }; }
+    return mainMedia.el;
+  }
+  return mainMedia.kind === "clip" ? mainMedia.el : null;
+}
+function syncMain(force, at) {
+  const el = mainMedia.el; if (!el || mainMedia.kind !== "clip" || !S.scene || !S.scene.main || S.scene.main.type !== "clip" || !(el.duration > 0)) return;
+  const want = ((at != null ? at : ct()) % el.duration + el.duration) % el.duration;
+  if (force || Math.abs(el.currentTime - want) > 0.3) { try { el.currentTime = want; } catch (e) {} }
+}
+vid.addEventListener("play", () => { if (mainMedia.kind === "clip" && S.scene && S.scene.main && S.scene.main.type === "clip") { syncMain(true); mainMedia.el.play().catch(() => {}); } });
+vid.addEventListener("pause", () => { if (mainMedia.kind === "clip") mainMedia.el.pause(); });
+vid.addEventListener("seeked", () => syncMain(true));
+function renderMainPick() {
+  const m = (S.scene && S.scene.main) || { type: "video" };
+  $$("#mainPick .mpc").forEach(b => b.classList.toggle("on", (b.dataset.main === "video") === (m.type === "video")));
+  const lost = m.type === "clip" && mainMedia.kind !== "clip";
+  $("#mainNow").textContent = m.type === "video" ? t("mainNowVideo") : lost ? t("mainLost", m.name) : t("mainNowMedia", m.name || t("elImage"));
+}
+async function setMainFile(f) {
+  if (/^video\//.test(f.type)) {
+    if (mainMedia.url) URL.revokeObjectURL(mainMedia.url);
+    const el = document.createElement("video"); el.muted = true; el.loop = true; el.playsInline = true; el.preload = "auto";
+    const url = URL.createObjectURL(f); el.src = url;
+    await new Promise(r => { el.onloadeddata = r; el.onerror = r; setTimeout(r, 8000); });
+    Object.assign(mainMedia, { el, kind: "clip", url, name: f.name, img: "" });
+    setScene({ ...S.scene, main: { type: "clip", name: f.name }, hideVideo: false });
+  } else {
+    // a picture is made smaller (at most 1600 px) and kept in the project
+    const bmp = await createImageBitmap(f), k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    let url = c.toDataURL("image/jpeg", 0.9); if (f.type === "image/png") { const p = c.toDataURL("image/png"); if (p.length < 2400000) url = p; }
+    setScene({ ...S.scene, main: { type: "image", img: url, name: f.name }, hideVideo: false });
+  }
+  // the box takes the shape of the new picture, so nothing is stretched or cut
+  snap(); renderMainPick(); renderHideState(); renderTimeline(); toast(t("mainSet"), 5000);
+}
+$("#mainPick").onclick = e => {
+  const b = e.target.closest("[data-main]"); if (!b) return;
+  if (b.dataset.main === "media") { $("#mainFileIn").click(); return; }
+  setScene({ ...S.scene, main: { type: "video" } }); snap(); renderMainPick(); toast(t("mainBack"), 3000);
+};
+$("#mainFileIn").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) setMainFile(f).catch(() => toast(t("elBad"), 4000)); };
 function syncBg(force, at) {
   const el = bgClip.el; if (!el || !S.scene || S.scene.bg.type !== "clip" || !(el.duration > 0)) return;
   const want = ((at != null ? at : ct()) % el.duration + el.duration) % el.duration;
@@ -3661,186 +3837,31 @@ $("#tlBlocks").addEventListener("contextmenu", e => {
 // The steps in the header are buttons: back to the start (or the clip list), the editor, the export.
 $("#stepOpen").onclick = () => { if (S.view === "editor") { saveNow(); vid.pause(); if (S.video && S.video.windowed && S.full) enterClips(S.full); else if (S.full) showView("choose"); else showView("home"); } else if (S.view === "home") $("#btnOpen").click(); else showView("home"); };
 $("#stepEdit").onclick = () => { if (S.video && S.view !== "editor") { showView("editor"); fit(); } };
+function renderSteps() { $("#stepEdit").disabled = !S.video && !S.lastEd; $("#stepExport").disabled = S.view !== "editor" || !S.video || $("#btnExport").disabled; }
 $("#stepExport").onclick = () => { if (S.view === "editor" && !$("#btnExport").disabled) $("#btnExport").click(); };
 
-/* ---------- the Sound panel: volume, fades, evening out, mute, and music under the voice (rules in features/audiofx.js) ---------- */
-const music = { file: null, el: null, url: "" };
-function previewSound(tm) {
-  if (!S.av || !S.trim) return;
-  const g = AF.gainAt(tm, S.av, [S.trim.a, S.trim.b]);
-  vid.volume = clamp(g, 0, 1);                  // the preview cannot go over 100 %; the export can (up to 300 %)
-  const m = music.el; if (!m || !S.av.music) return;
-  if (vid.paused) { if (!m.paused) m.pause(); return; }
-  const want = Math.max(0, tm - S.trim.a) % Math.max(0.1, m.duration || 1e9);
-  if (m.paused) { m.currentTime = want; m.play().catch(() => {}); }
-  else if (Math.abs(m.currentTime - want) > 0.35) m.currentTime = want;
-  const spans = S.segs.map(x => [num(x.s), num(x.e)]);
-  m.volume = clamp(S.av.music.gain * AF.duckAt(tm, spans, S.av.music.duck), 0, 1);
-}
-function renderAudioPanel() {
-  if (!S.av) return;
-  const a = S.av, set = (id, v) => { const el = $("#" + id); if (el && document.activeElement !== el) el.value = v; };
-  set("auGain", a.gain); $("#auGainV").textContent = Math.round(a.gain * 100) + "%";
-  set("auFin", a.fin); $("#auFinV").textContent = a.fin.toFixed(1) + " s";
-  set("auFout", a.fout); $("#auFoutV").textContent = a.fout.toFixed(1) + " s";
-  $("#auNorm").checked = a.norm;
-  $("#auMute").querySelector("span").textContent = t(a.gain === 0 ? "auUnmute" : "auMute");
-  const hasM = !!(a.music && music.file);
-  $("#auNoMusic").hidden = hasM; $("#auHasMusic").hidden = !hasM;
-  if (hasM) { $("#auMusicName").textContent = a.music.name; set("auMusicGain", a.music.gain); $("#auMusicGainV").textContent = Math.round(a.music.gain * 100) + "%"; $("#auDuck").checked = a.music.duck; }
-  renderTimeline();
-}
-const setAv = (k, v, keep) => { S.av = AF.cleanAv({ ...S.av, [k]: v }); renderAudioPanel(); changed(); if (!keep) snap(); };
-$("#auGain").oninput = e => setAv("gain", num(e.target.value), true); $("#auGain").onchange = () => snap();
-$("#auFin").oninput = e => setAv("fin", num(e.target.value), true); $("#auFin").onchange = () => snap();
-$("#auFout").oninput = e => setAv("fout", num(e.target.value), true); $("#auFout").onchange = () => snap();
-$("#auNorm").onchange = e => setAv("norm", e.target.checked);
-$("#auMute").onclick = () => setAv("gain", S.av.gain === 0 ? (S.av.lastGain || 1) : (S.av.lastGain = S.av.gain, 0));
-$("#auReset").onclick = () => { const m = S.av.music; S.av = AF.cleanAv({ music: m }); renderAudioPanel(); changed(); snap(); };
-$("#auAddMusic").onclick = () => $("#auMusicIn").click();
-$("#auMusicIn").onchange = e => {
-  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-  if (music.url) URL.revokeObjectURL(music.url);
-  music.file = f; music.url = URL.createObjectURL(f);
-  if (!music.el) { music.el = new Audio(); music.el.loop = true; music.el.preload = "auto"; }
-  music.el.src = music.url;
-  S.av = AF.cleanAv({ ...S.av, music: { name: f.name, gain: (S.av.music && S.av.music.gain) || 0.25, duck: true } });
-  renderAudioPanel(); changed(); snap(); toast(t("auMusicAdded"), 4000);
-};
-$("#auMusicDel").onclick = () => { if (music.el) music.el.pause(); music.file = null; S.av = AF.cleanAv({ ...S.av, music: null }); renderAudioPanel(); changed(); snap(); };
-$("#auMusicGain").oninput = e => { S.av = AF.cleanAv({ ...S.av, music: { ...S.av.music, gain: num(e.target.value) } }); renderAudioPanel(); changed(); };
-$("#auMusicGain").onchange = () => snap();
-$("#auDuck").onchange = e => { S.av = AF.cleanAv({ ...S.av, music: { ...S.av.music, duck: e.target.checked } }); renderAudioPanel(); changed(); snap(); };
-// the export: the clip's sound gets its settings and the music; timeOf maps an output sample to the window time (cut parts are left out)
-async function finishSound(snd, PIECES, sr, len) {
-  const av = S.av; if (!av || (AF.isPlainAv(av) && !av.music)) return snd;
-  const n = Math.round(len * sr);
-  if (!snd) snd = { l: new Float32Array(n), r: new Float32Array(n), n, sr };
-  const off = S.video.off, starts = []; { let o = 0; for (const [a, b] of PIECES) { starts.push(o); o += Math.round((b - a) * sr); } }
-  let k = 0;
-  const timeOf = i => { while (k < starts.length - 1 && i >= starts[k + 1]) k++; while (k > 0 && i < starts[k]) k--; return PIECES[k][0] + (i - starts[k]) / sr - off; };
-  let mus = null;
-  if (av.music && music.file) {
-    try { const r = await readSound(music.file, { from: 0, to: len + 1, rate: sr }); if (r) mus = { l: r.chans[0], r: r.chans[1], n: r.n }; } catch (e) {}
-  }
-  AF.processSound(snd.l, snd.r, sr, timeOf, av, [S.trim.a, S.trim.b], mus, S.segs.map(x => [num(x.s), num(x.e)]));
-  return snd;
-}
-
-/* ---------- crop: the edges of the recording cut away (Video panel) ---------- */
-const CROP_PRE = { none: { l: 0, t: 0, r: 0, b: 0 }, edge: { l: 0.04, t: 0.04, r: 0.04, b: 0.04 } };
-function cropPreset(id) {
-  const w = S.video.w || 16, h = S.video.h || 9, ar = w / h;
-  const centre = target => { if (ar > target) { const k = (1 - target / ar) / 2; return { l: k, r: k, t: 0, b: 0 }; } const k = (1 - ar / target) / 2; return { l: 0, r: 0, t: k, b: k }; };
-  if (id === "sq") return centre(1); if (id === "43") return centre(4 / 3); if (id === "916") return centre(9 / 16);
-  return CROP_PRE[id] || CROP_PRE.none;
-}
-function renderCropPanel() {
-  if (!S.scene) return;
-  const c = S.scene.crop || { l: 0, t: 0, r: 0, b: 0 };
-  for (const [id, k] of [["cpL", "l"], ["cpR", "r"], ["cpT", "t"], ["cpB", "b"]]) { const el = $("#" + id); if (document.activeElement !== el) el.value = Math.round(c[k] * 100); $("#" + id + "V").textContent = Math.round(c[k] * 100) + "%"; }
-  const any = c.l || c.t || c.r || c.b; $("#accCropV").textContent = any ? t("cpOn") : "";
-}
-const setCrop = (c, keep) => {
-  // after a crop the box is fitted again to the new shape of the picture, so nothing is stretched or lost
-  const next = { ...S.scene, crop: c }; setScene(next, false);
-  renderCropPanel(); if (!keep) snap();
-};
-for (const [id, k] of [["cpL", "l"], ["cpR", "r"], ["cpT", "t"], ["cpB", "b"]]) {
-  $("#" + id).oninput = e => setCrop({ ...(S.scene.crop || {}), [k]: num(e.target.value) / 100 }, true);
-  $("#" + id).onchange = () => snap();
-}
-$("#cropPre").onclick = e => { const b = e.target.closest("[data-cp]"); if (b) setCrop(cropPreset(b.dataset.cp)); };
-
-/* ---------- effects of the picture: in and out animations, vignette, grain, shake ---------- */
-const VID_NAMES = { none: "vaNone", fade: "vaFade", zoom: "vaZoom", slide: "vaSlide", pop: "vaPop", blur: "vaBlur" };
-function renderVidFx() {
-  const fx = (S.scene && S.scene.fx) || Sc.cleanFx(null);
-  for (const [box, key] of [["#fxVin", "vin"], ["#fxVout", "vout"]]) {
-    const el = $(box); el.innerHTML = "";
-    for (const id of Sc.VID_ANIMS) {
-      const b = document.createElement("button"); b.className = "tile" + (fx[key] === id ? " on" : ""); b.dataset.va = id; b.dataset.k = key;
-      b.innerHTML = '<span class="sw vanv vanv-' + id + (key === "vout" ? " rev" : "") + '"><i></i></span><span></span>'; b.lastChild.textContent = t(VID_NAMES[id]);
-      el.appendChild(b);
-    }
-  }
-  const set = (id, v, txt) => { const el = $("#" + id); if (document.activeElement !== el) el.value = v; $("#" + id + "V").textContent = txt; };
-  set("fxVdur", fx.vdur, fx.vdur.toFixed(1) + " s"); $("#fxVdur").disabled = fx.vin === "none" && fx.vout === "none";
-  set("fxVig", fx.vignette, Math.round(fx.vignette * 100) + "%"); set("fxGrain", fx.grain, Math.round(fx.grain * 100) + "%"); set("fxShake", fx.shake, Math.round(fx.shake * 100) + "%");
-  for (const [id, k] of [["fxGlitch", "glitch"], ["fxVhs", "vhs"], ["fxLeak", "leak"], ["fxPunch", "punch"]]) set(id, fx[k], Math.round(fx[k] * 100) + "%");
-  $("#fxBars").checked = !!fx.bars;
-}
-for (const box of ["#fxVin", "#fxVout"]) $(box).onclick = e => { const b = e.target.closest("[data-va]"); if (!b) return; setFx(b.dataset.k, b.dataset.va); renderVidFx(); snap(); seek(b.dataset.k === "vin" ? S.trim.a : Math.max(S.trim.a, S.trim.b - 1.2)); };
-$("#fxBars").onchange = e => { setFx("bars", e.target.checked); renderVidFx(); snap(); };
-for (const [id, k] of [["fxVdur", "vdur"], ["fxVig", "vignette"], ["fxGrain", "grain"], ["fxShake", "shake"], ["fxGlitch", "glitch"], ["fxVhs", "vhs"], ["fxLeak", "leak"], ["fxPunch", "punch"]]) {
-  $("#" + id).oninput = e => { setFx(k, num(e.target.value)); renderVidFx(); };
-  $("#" + id).onchange = () => snap();
-}
-
-/* ---------- titles: animation in and out as moving tiles ---------- */
-const TX_IN = [["none", "an2None"], ["fade", "an2Fade"], ["pop", "an2Pop"], ["bounce", "an2Bounce"], ["zoom", "an2Zoom"], ["slide", "an2Slide"], ["down", "anDown"], ["type", "an2Type"], ["slam", "an2Slam"], ["shake", "an2Shake"], ["rise", "an2Rise"]];
-const TX_OUT = [["none", "an2None"], ["fade", "an2Fade"], ["pop", "an2Pop"], ["zoom", "an2Zoom"], ["slide", "an2Slide"], ["down", "anDown"]];
-function renderTextAnimTiles() {
-  const l = S.scene && S.scene.texts.find(x => x.id === S.selText);
-  for (const [box, list, key] of [["#txAnimT", TX_IN, "anim"], ["#txOutT", TX_OUT, "out"]]) {
-    const el = $(box); if (!el) continue; el.innerHTML = "";
-    for (const [id, name] of list) {
-      const b = document.createElement("button"); b.className = "tile sm" + (l && (l[key] || "none") === id ? " on" : ""); b.dataset.ta = id; b.dataset.k = key; b.disabled = !l;
-      b.innerHTML = '<span class="sw anv anv-' + (id === "down" ? "slide" : id) + (key === "out" ? " rev" : "") + '"><span>Ab</span><span>cd</span></span><span></span>'; b.lastChild.textContent = t(name);
-      el.appendChild(b);
-    }
-  }
-}
-for (const box of ["#txAnimT", "#txOutT"]) $(box).onclick = e => {
-  const b = e.target.closest("[data-ta]"); if (!b || !S.selText) return;
-  const k = b.dataset.k, v = b.dataset.ta;
-  editText(S.selText, l => { l[k] = v; });
-  changed(); snap(); renderTextAnimTiles();
-  const l = S.scene.texts.find(x => x.id === S.selText);     // show it: jump to where it starts (or a moment before it ends)
-  if (l) seek(k === "anim" ? (l.from || 0) : Math.max(l.from || 0, (l.to == null ? S.video.dur : l.to) - 0.6));
-};
-
-/* ---------- Elements: animated stickers and your own picture (stickers.js draws them) ---------- */
-function renderElements() {
-  const g = $("#elGrid"); if (!g || g.dataset.done === SET.ui) return;
-  g.dataset.done = SET.ui; g.innerHTML = "";
-  for (const st of STICKERS) {
-    const b = document.createElement("button"); b.className = "eltile"; b.dataset.st = st;
-    const cv = document.createElement("canvas"); cv.width = 168; cv.height = 96; b.appendChild(cv);
-    const nm = document.createElement("span"); nm.textContent = t("el_" + st); b.appendChild(nm);
-    g.appendChild(b);
-    const l = Sc.cleanText({ kind: "sticker", st, size: st === "progress" ? 9 : 14, text: (STICKER_TEXT[SET.ui] || STICKER_TEXT.bs)[st] || "", lang: SET.ui });
-    const x = cv.getContext("2d"); x.translate(84, 48); try { drawElement(x, l, 168, 96, st === "sub" ? 0.2 : 1.2, Infinity, 0.6, SET.ui); } catch (e) {}
-  }
-}
-function addElement(kind, st, img) {
-  if (!S.scene || S.scene.texts.length >= Sc.MAX_TEXTS) { toast(t("elFull"), 4000); return; }
-  const now = clamp(ct(), 0, S.video.dur), wide = st === "progress";
-  const l = Sc.newText({
-    kind, st, img, lang: SET.ui, text: kind === "sticker" ? ((STICKER_TEXT[SET.ui] || STICKER_TEXT.bs)[st] || "") : "",
-    x: 0.5, y: wide ? 0.97 : st === "sub" || st === "like" || st === "follow" ? 0.72 : 0.4,
-    size: wide ? 1.2 : kind === "image" ? 5 : 3.2, color: st === "bell" || st === "sub" ? "#ff3b30" : st === "circle" || st === "arrow" ? "#facc15" : "#ff3b30",
-    anim: st === "progress" ? "fade" : "pop", out: "fade",
-    from: wide ? null : +now.toFixed(2), to: wide ? null : +Math.min(S.video.dur, now + (st === "sub" ? 3.5 : 3)).toFixed(2),
-  });
-  S.selText = l.id; setScene({ ...S.scene, texts: [...S.scene.texts, l] }); snap();
-  switchTab("text"); seek(l.from || ct()); toast(t("elAdded"), 4000);
-}
-$("#elGrid").onclick = e => { const b = e.target.closest("[data-st]"); if (b) addElement("sticker", b.dataset.st); };
-$("#elImgBtn").onclick = () => $("#elImgIn").click();
-$("#elImgIn").onchange = async e => {
-  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-  try {
-    // the picture is made smaller (at most 640 px) and kept in the project as PNG, so transparency stays
-    const bmp = await createImageBitmap(f), k = Math.min(1, 640 / Math.max(bmp.width, bmp.height));
-    const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
-    let url = c.toDataURL("image/png"); if (url.length > 880000) url = c.toDataURL("image/webp", 0.85);
-    if (url.length > 880000) { toast(t("elTooBig"), 5000); return; }
-    imageFor(url); await new Promise(r => setTimeout(r, 30));
-    addElement("image", "", url);
-  } catch (err) { toast(t("elBad"), 5000); }
-};
+// the Sound panel: volume, fades, evening out, mute, and M_sound.music under the voice (rules in fea: moved to panels/sound.js
+function finishSound(...a) { return M_sound.finishSound(...a); }
+function previewSound(...a) { return M_sound.previewSound(...a); }
+function renderAudioPanel(...a) { return M_sound.renderAudioPanel(...a); }
+// crop: the edges of the recording cut away (Video panel): moved to panels/crop.js
+function renderCropPanel(...a) { return M_crop.renderCropPanel(...a); }
+// effects of the picture: in and out animations, vignette, grain, shake: moved to panels/effects.js
+function renderVidFx(...a) { return M_effects.renderVidFx(...a); }
+// titles: animation in and out as moving tiles: moved to panels/titleanims.js
+function renderTextAnimTiles(...a) { return M_titleanims.renderTextAnimTiles(...a); }
+// Elements: animated stickers and your own picture (stickers.js draws them): moved to panels/elements.js
+function renderElements(...a) { return M_elements.renderElements(...a); }
+/* ---------- the panels that live in their own files (panels/*.js) get what they need ---------- */
+let M_sound, M_crop, M_effects, M_titleanims, M_elements, M_languages, M_aicard;
+const PANEL_DEPS = { $, $$, AF, C, S, SET, STICKERS, STICKER_TEXT, Sc, changed, clamp, confirmBox, ct, drawElement, editText, fixTexts, imageFor, langName, num, openSetup, polishTr, previewFx, readSound, renderRows, renderTimeline, reportError, runJob, seek, setFx, setScene, snap, srcCode, switchTab, t, toast, translateAll, vid };
+M_sound = init_sound(PANEL_DEPS);
+M_crop = init_crop(PANEL_DEPS);
+M_effects = init_effects(PANEL_DEPS);
+M_titleanims = init_titleanims(PANEL_DEPS);
+M_elements = init_elements(PANEL_DEPS);
+M_languages = init_languages(PANEL_DEPS);
+M_aicard = init_aicard(PANEL_DEPS);
 
 /* ---------- start ---------- */
 syncLangs(); applyUi(); NAV.pop = true; showView("home"); NAV.pop = false;

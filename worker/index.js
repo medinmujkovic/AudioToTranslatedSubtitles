@@ -3,6 +3,7 @@
 //   GET  /api/health   : {ok, hasAI}, used by the page to find out that the API is here
 //   POST /api/asr      : speech recognition with Workers AI (Whisper large v3 turbo); GET on the same path is a health check too
 //   GET  /api/hf/...   : only the Whisper model files from Hugging Face (the browser may not download them directly)
+//   /api/sync          : saved projects in a Cloudflare D1 database (binding DB), under a personal sync key (see syncApi)
 // Only the page of this same address may call the API. That keeps other sites from spending the free daily allowance,
 // but it is not a lock: a program outside a browser can send any Origin header.
 
@@ -69,6 +70,56 @@ async function modelFile(req, url) {
   return new Response(r.body, { status: r.status, headers: out });
 }
 
+/* ---------- saved projects on the server ----------
+   A project is the work only (captions, translations, look, times), never the video. It is kept under a personal sync
+   key that the page makes (32 random letters and digits); whoever has the key can open those projects, so it works
+   like a password. The server keeps only a SHA-256 hash of the key. Without the D1 binding "DB" the API answers 501.
+   GET    /api/sync            : the list of the key's projects (name, size, time)
+   GET    /api/sync?p=<id>     : one project
+   PUT    /api/sync?p=<id>     : saves one project (JSON, at most 400 KB; at most 200 projects per key)
+   DELETE /api/sync?p=<id>     : deletes one project
+   The key goes in the header X-Sync-Key. */
+const SYNC_MAX = 400 * 1024, SYNC_PER_KEY = 200, KEY_RE = /^[A-Za-z0-9]{32}$/, PID_RE = /^[A-Za-z0-9:._\- ]{1,200}$/;
+async function sha256(text) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+let syncReady = false;
+async function syncTable(db) {
+  if (syncReady) return;
+  await db.prepare("CREATE TABLE IF NOT EXISTS projects (owner TEXT NOT NULL, pid TEXT NOT NULL, name TEXT, body TEXT NOT NULL, size INTEGER, updated INTEGER, PRIMARY KEY (owner, pid))").run();
+  syncReady = true;
+}
+export async function syncApi(req, url, env) {
+  if (!env.DB) return fail(501, "Saving on the server is not set up (no D1 database bound as DB).");
+  const key = req.headers.get("X-Sync-Key") || "";
+  if (!KEY_RE.test(key)) return fail(401, "A valid sync key is needed.");
+  const owner = await sha256("subtitle-studio:" + key), pid = url.searchParams.get("p");
+  await syncTable(env.DB);
+  if (req.method === "GET" && !pid) {
+    const r = await env.DB.prepare("SELECT pid, name, size, updated FROM projects WHERE owner = ? ORDER BY updated DESC LIMIT ?").bind(owner, SYNC_PER_KEY).all();
+    return json({ ok: true, projects: r.results || [] });
+  }
+  if (!pid || !PID_RE.test(pid)) return fail(400, "A project id is needed.");
+  if (req.method === "GET") {
+    const row = await env.DB.prepare("SELECT body, updated FROM projects WHERE owner = ? AND pid = ?").bind(owner, pid).first();
+    return row ? new Response(row.body, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } }) : fail(404, "No such project.");
+  }
+  if (req.method === "DELETE") { await env.DB.prepare("DELETE FROM projects WHERE owner = ? AND pid = ?").bind(owner, pid).run(); return json({ ok: true }); }
+  if (req.method === "PUT") {
+    const body = await req.text();
+    if (body.length > SYNC_MAX) return fail(413, "The project is too big to save on the server.");
+    let name = "";
+    try { const j = JSON.parse(body); name = String((j && j.name) || "").slice(0, 120); } catch (e) { return fail(400, "The project is not valid JSON."); }
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM projects WHERE owner = ? AND pid <> ?").bind(owner, pid).first();
+    if (n && n.n >= SYNC_PER_KEY) return fail(409, "This key already has the most projects allowed.");
+    await env.DB.prepare("INSERT INTO projects (owner, pid, name, body, size, updated) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(owner, pid) DO UPDATE SET name = excluded.name, body = excluded.body, size = excluded.size, updated = excluded.updated")
+      .bind(owner, pid, name, body, body.length, Date.now()).run();
+    return json({ ok: true });
+  }
+  return fail(405, "Method not allowed.");
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -80,6 +131,7 @@ export default {
       return fail(405, "Method not allowed.");
     }
     if (p.startsWith("/api/hf/")) return modelFile(req, url);
+    if (p === "/api/sync") { if (!fromThisSite(req, url)) return fail(403, "This address is not allowed."); return syncApi(req, url, env); }
     if (p.startsWith("/api/")) return fail(404, "Not found.");
     // anything else is a page file; Cloudflare normally answers those before this code runs
     return env.ASSETS ? env.ASSETS.fetch(req) : new Response("Not found", { status: 404 });
