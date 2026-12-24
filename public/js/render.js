@@ -4,7 +4,7 @@
 // Caption layout rules follow the ASS file of the desktop version.
 
 import { drawElement, elementSize } from "./stickers.js";
-import { isIdentity, boxRect, cropRect, textVisible, wrapLines, filterCss, kbScale, vidAnim, shakeAt, textOut, punchAt, glitchAt } from "./scene.js";
+import { isIdentity, boxRect, cropRect, textVisible, wrapLines, filterCss, kbScale, vidAnim, shakeAt, textOut, punchAt, glitchAt, fxAt } from "./scene.js";
 
 export const PADX = 0.45, PADY = 0.2, RAD = 0.32;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -310,6 +310,7 @@ export function drawTextLayer(ctx, W, H, l, t, state) {
 }
 
 function drawSceneFrame(ctx, W, H, video, t, state) {
+  if (state.scene && state.scene.fx && state.scene.fx.rng) state = { ...state, scene: { ...state.scene, fx: fxAt(state.scene.fx, t) } };
   const sc = state.scene;
   // a picture or another video can take the recording's place in the box: then the box, crop and effects work on it
   const m = state.mainEl, useMain = sc.main && sc.main.type !== "video" && m && (m.naturalWidth || m.videoWidth);
@@ -461,7 +462,7 @@ export function drawFrame(ctx, W, H, video, t, state) {
   if (state.showCaptions === false) return;
   // only one caption at a time, the same one the live preview shows
   const cue = (state.cues || []).find(c => t >= c.s && t < c.e);
-  if (cue) drawCaption(ctx, W, H, cue, t, state.style, anchor);
+  if (cue) drawCaption(ctx, W, H, cue, t, cue.own ? { ...state.style, ...cue.own, ...(cue.own.box ? { boxOpacity: state.style.boxOpacity || 0.85 } : {}) } : state.style, anchor);
 }
 
 // True when the caption zone reaches into the app's bottom band (only with a platform zone): the preview warns, nothing is moved.

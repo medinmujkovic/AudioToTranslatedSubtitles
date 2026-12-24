@@ -63,8 +63,12 @@ public/            ono što stiže u preglednik
                    wave.js (valni oblik zvuka na vremenskoj liniji),
                    render.js (izvoz), translate.js,
                    i18n.js (tekstovi), whisper-worker.js (model na računaru)
-  js/ui/           modal.js (prozor za pitanja), numfield.js (polja umjesto klizača), tour.js (obilazak)
-  js/features/     projects.js, cuts.js, usage.js, audioread.js (zvuk dio po dio), audiofx.js (obrada zvuka i muzika)
+  js/ui/           modal.js (prozor za pitanja), numfield.js (polja umjesto klizača), tour.js (obilazak),
+                   player.js (plejer aplikacije), colors.js (polja boja), fontpick.js (izbor fonta)
+  js/panels/       zvuk, izrez, efekti, animacije naslova, elementi, jezici, AI kartica, fxtrack.js (red Efekti na liniji)
+  fonts/, css/fonts.css  fontovi za titlove i naslove (SIL OFL 1.1, licence u fonts/licenses)
+  js/features/     projects.js, cuts.js, usage.js, audioread.js (zvuk dio po dio), audiofx.js (obrada zvuka i muzika),
+                   cloud.js (projekti na serveru), lanes.js (redovi vremenske linije)
   js/vendor/       mp4-muxer (MIT) i mediabunny (MPL-2.0), licence u istoj mapi
   _headers         sigurnosna zaglavlja za stranicu (CSP i druga)
 worker/index.js    Worker: /api/health, /api/asr, /api/hf/*

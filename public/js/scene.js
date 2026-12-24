@@ -234,7 +234,36 @@ export function cleanFx(f) {
   return { filter: FILTER_IDS.includes(f.filter) ? f.filter : "none", amt: clamp(num(f.amt, 1), 0, 1), kb: KB_IDS.includes(f.kb) ? f.kb : "none",
     vin: VID_ANIMS.includes(f.vin) ? f.vin : "none", vout: VID_ANIMS.includes(f.vout) ? f.vout : "none", vdur: clamp(num(f.vdur, 0.6), 0.2, 2),
     vignette: clamp(num(f.vignette, 0), 0, 1), grain: clamp(num(f.grain, 0), 0, 1), shake: clamp(num(f.shake, 0), 0, 1),
-    glitch: clamp(num(f.glitch, 0), 0, 1), vhs: clamp(num(f.vhs, 0), 0, 1), leak: clamp(num(f.leak, 0), 0, 1), bars: !!f.bars, punch: clamp(num(f.punch, 0), 0, 1) };
+    glitch: clamp(num(f.glitch, 0), 0, 1), vhs: clamp(num(f.vhs, 0), 0, 1), leak: clamp(num(f.leak, 0), 0, 1), bars: !!f.bars, punch: clamp(num(f.punch, 0), 0, 1), rng: cleanRanges(f.rng) };
+}
+// Effects that last for a part of the clip only: { shake: [from, to], ... } in seconds of the clip. An effect without a range
+// works for the whole clip. The in and out animations and the slow camera move have their own timing and no range.
+export const RANGE_FX = ["filter", "vignette", "grain", "shake", "glitch", "vhs", "leak", "bars", "punch"];
+export function cleanRanges(r) {
+  const out = {};
+  if (!r || typeof r !== "object") return out;
+  for (const k of RANGE_FX) {
+    const v = r[k]; if (!Array.isArray(v) || v.length !== 2) continue;
+    const a = Math.max(0, num(v[0], 0)), b = num(v[1], 0);
+    if (b > a + 0.05) out[k] = [Math.round(a * 100) / 100, Math.round(b * 100) / 100];
+  }
+  return out;
+}
+const OFF = { filter: "none", bars: false };
+// the effects as they are at time t: an effect whose range does not hold t is switched off for this frame
+export function fxAt(fx, t) {
+  if (!fx || !fx.rng) return fx;
+  let o = null;
+  for (const k of Object.keys(fx.rng)) {
+    const [a, b] = fx.rng[k];
+    if (t < a || t > b) { o = o || { ...fx }; o[k] = k in OFF ? OFF[k] : 0; }
+  }
+  return o || fx;
+}
+// the effects that are switched on, for the effects row of the timeline
+export function activeFx(fx) {
+  if (!fx) return [];
+  return RANGE_FX.filter(k => k === "filter" ? fx.filter && fx.filter !== "none" : k === "bars" ? !!fx.bars : fx[k] > 0);
 }
 // Changing the format starts the box again from "contain", but keeps the background, the texts and the rounding.
 export function withFormat(scene, format, srcW, srcH) {

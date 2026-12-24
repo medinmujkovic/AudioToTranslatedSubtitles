@@ -2,7 +2,7 @@
 <html lang="bs"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Subtitle Studio</title>
-<link rel="stylesheet" href="css/styles.css"></head>
+<link rel="stylesheet" href="css/fonts.css"><link rel="stylesheet" href="css/styles.css"></head>
 <body>
 <header>
   <button class="brand" id="brandHome" data-it="homeTip"><span class="logo" data-logo="30"></span><span class="bn"><b>Subtitle</b><em>Studio</em></span></button>
@@ -19,6 +19,7 @@
   <button class="ib lab" id="btnOpen" data-ic="open" data-ia="openVideo"><span data-i="hdrOpen"></span></button>
   <button class="usepill" id="usePill" hidden><span class="up-ic" data-ic="zap" data-ic-size="13"></span><span class="up-t" id="usePillT"></span><span class="up-bar"><i id="usePillBar"></i></span></button>
   <button class="ib lab" id="btnSetup" data-ic="rocket" data-ia="setupTip"><span data-i="setup"></span></button>
+  <div class="hdrlang" id="hdrLang" role="group" data-ia="uiLangTip"><button data-ui="bs">BS</button><button data-ui="en">EN</button></div>
   <button class="ib lab" id="btnHelp" data-ic="help" data-ia="guideTip"><span data-i="hdrHelp"></span></button>
   <button class="ib lab" id="btnSettings" data-ic="gear" data-ia="settings"><span data-i="settings"></span></button>
   <button class="btn primary" id="btnExport" disabled hidden data-ic="export"><span data-i="exportBtn"></span></button>
@@ -55,11 +56,15 @@
       <button class="chcard" id="chWhole"><b data-i="chWhole"></b><span data-i="chWholeD"></span></button>
       <button class="chcard" id="chFind"><b data-i="chFind"></b><span data-i="chFindD"></span></button>
     </div>
-    <div class="chopts">
-      <label class="chk"><input type="checkbox" id="chAuto"> <span data-i="chAuto"></span></label>
-      <label class="chk"><input type="checkbox" id="chTr"> <span data-i="chTr"></span></label>
+    <div class="chopts" id="chOpts">
+      <h3 data-i="chOptsT"></h3>
+      <div class="chline"><label class="chk"><input type="checkbox" id="chAuto"> <span data-i="chAuto"></span></label><span class="chsel"><span class="mu small" data-i="speechLang"></span><select id="chLang"></select></span></div>
+      <div class="chline"><label class="chk"><input type="checkbox" id="chTr"> <span data-i="chTr"></span></label><span class="chsel"><span class="mu small" data-i="chTo"></span><select id="chTgt"></select></span></div>
+      <div class="cheng"><span id="chEng"></span><button class="linkbtn" id="chEngSet" data-i="chEngSet"></button></div>
       <div class="mu small" data-i="chOptsD"></div>
+      <label class="chk quiet"><input type="checkbox" id="chQuiet"> <span data-i="chQuiet"></span></label>
     </div>
+    <div class="chsum" id="chSum" hidden><span id="chSumT"></span><button class="linkbtn" id="chSumEdit" data-i="chSumEdit"></button></div>
   </div>
 </section>
 
@@ -102,7 +107,7 @@
       <div class="cstripwrap" id="cstripWrap" hidden><div class="mu small" data-i="stripNote"></div><div class="cstrip" id="cstrip"><b class="cstrip-ph" id="cstripPh"></b></div></div>
       <div id="candEmpty" class="mu" data-i="noSuggestions"></div>
       <div id="cands"></div>
-      <div class="batchbar" id="batchBar" hidden><span class="bb-ic" data-ic="files"></span><span class="bb-t"><span id="batchN"></span><span class="mu small" data-i="batchHint"></span></span><button class="btn sm" id="batchAll" data-i="batchAll"></button><span class="spacer"></span><button class="btn primary" id="batchGo" data-ic="files"><span data-i="batchGo"></span></button></div>
+      <div class="batchbar" id="batchBar" hidden><span class="bb-ic" data-ic="files"></span><span class="bb-t"><span id="batchN"></span><span class="mu small" data-i="batchHint"></span></span><button class="btn sm" id="batchAll" data-i="batchAll"></button><button class="btn sm" id="batchNone" data-i="batchNone"></button><button class="btn sm" id="batchDel" data-ic="trash"><span data-i="batchDel"></span></button><span class="spacer"></span><button class="btn primary" id="batchGo" data-ic="files"><span data-i="batchGo"></span></button></div>
     </div>
   </div>
 </section>
@@ -123,6 +128,10 @@
       <span class="fbl" data-i="fbLabel"></span>
       <div class="seg" id="fmtBarSeg">
         <button data-f="original" data-i="fmOriginal"></button><button data-f="9:16" data-i="fbVert"></button><button data-f="1:1">1:1</button><button data-f="4:5">4:5</button><button data-f="16:9">16:9</button>
+      </div>
+      <div class="qtools" id="qTools">
+        <button data-q="crop" data-ic="frameck" data-ia="qCrop"></button><button data-q="fit" data-ic="shrink" data-ia="qFit"></button><button data-q="fill" data-ic="expand" data-ia="qFill"></button><button data-q="hide" data-ic="eyeoff" data-ia="qHide"></button>
+        <i class="qsep"></i><button data-q="text" data-ic="text" data-ia="qText"></button><button data-q="el" data-ic="star" data-ia="qEl"></button><button data-q="fx" data-ic="fx" data-ia="qFx"></button><button data-q="bg" data-ic="image" data-ia="qBg"></button><button data-q="blur" data-ic="blur" data-ia="qBlur"></button>
       </div>
       <span class="spacer"></span>
       <span class="mu small" id="fbNo" data-i="fbNo"></span>
@@ -160,9 +169,9 @@
     <div id="quick"><h3 data-i="quickTitle"></h3><div id="quickBtns"></div><div class="mu small" data-i="quickNote"></div></div>
     </div>
     <div class="ctrl playrow" id="playRow">
-      <button class="ib sm" id="pBack" data-ic="left" data-ia="pBack"></button>
+      <button class="skipb" id="pBack" data-ia="pBack">−5 s</button>
       <button class="ib big" id="play" data-ic="play" data-ia="play"></button>
-      <button class="ib sm" id="pFwd" data-ic="right" data-ia="pFwd"></button>
+      <button class="skipb" id="pFwd" data-ia="pFwd">+5 s</button>
       <span id="time">0:00.0 / 0:00.0</span>
       <div class="pscrub" id="pScrub"><i class="ps-fill" id="psFill"></i><i class="ps-knob" id="psKnob"></i><span class="ps-tip" id="psTip" hidden></span></div>
       <span class="pvol"><button class="ib sm" id="pMute" data-ic="music" data-ia="pMute"></button><input type="range" id="pVol" min="0" max="1" step="0.05" value="1" data-nf="0" aria-label="Volume"></span>
@@ -176,6 +185,7 @@
       <button class="ib" id="btnSplit" data-ic="split" data-ia="splitTip"></button>
       <button class="ib" id="btnDelSel" data-ic="trash" data-ia="delTip"></button>
       <button class="ib" id="btnDup" data-ic="copy" data-ia="dupTip"></button>
+      <button class="selchip" id="selChip" hidden data-it="selChipTip"><span class="sc-k" id="selKind"></span><span class="sc-n" id="selName"></span><span class="sc-m">⋯</span></button>
       <button class="ib lab on" id="btnSnap" data-ic="magnet" data-ia="snapTip" aria-pressed="true"><span data-i="snapLbl"></span></button>
       <span class="vsep"></span>
       <button class="ib" id="btnIn" data-ic="in" data-ia="trimIn"></button>
@@ -183,14 +193,14 @@
       <button class="ib" id="btnTrimReset" data-ic="reset" data-ia="trimReset"></button>
       <span class="mu small" id="trimInfo"></span>
       <span class="spacer"></span>
-      <button class="ib sm lab tlcut" id="tlCut" data-ic="cut" data-it="cutModeTip"><span data-i="cutMode"></span></button><span class="tlzoom"><button class="ib sm" id="tlZoomOut" data-ic="zoomout" data-ia="zoomOut"></button><input data-nf="0" hidden type="range" id="tlZoom" min="1" max="8" step="0.25" value="1" aria-label="Zoom"><span class="zv" id="tlZoomV">100%</span><button class="ib sm" id="tlZoomIn" data-ic="zoomin" data-ia="zoomIn"></button></span>
+      <button class="ib sm lab tlcut" id="tlCut" data-ic="cut" data-it="cutModeTip"><span data-i="cutMode"></span></button><span class="tlzoom"><button class="ib sm" id="tlZoomOut" data-ic="zoomout" data-ia="zoomOut"></button><input data-nf="0" hidden type="range" id="tlZoom" min="1" max="8" step="0.25" value="1" aria-label="Zoom"><span class="zv" id="tlZoomV"></span><button class="ib sm" id="tlZoomIn" data-ic="zoomin" data-ia="zoomIn"></button></span>
     </div>
     <div class="tlwrap">
-      <div class="tllabels"><div class="lr"></div><div class="lw" data-i="tlWave"></div><div class="lp"><span data-i="tlPic"></span><button class="lpeye" id="tlEye" data-ic="eye" data-ic-size="13" data-it="hideVidL"></button></div><div class="la"><span data-i="tlAud"></span></div><div class="lc" data-i="tlCaps"></div><div class="lv" data-i="tlCovers"></div><div class="lt" data-i="tlTexts"></div></div>
+      <div class="tllabels"><div class="lr"></div><div class="lw" data-i="tlWave"></div><div class="lp"><span data-i="tlPic"></span><button class="lpeye" id="tlEye" data-ic="eye" data-ic-size="13" data-it="hideVidL"></button></div><div class="la"><span data-i="tlAud"></span></div></div>
       <div class="tlmini" id="tlMini" hidden><span class="mm-t" id="mmText"></span><div class="mm-bar" id="mmBar"><i class="mm-win" id="mmWin"></i><i class="mm-clip" id="mmClip"></i></div></div>
       <div class="tlscroll" id="tlScroll"><div id="tl"><canvas id="wave"></canvas><canvas id="tlFilm"></canvas><canvas id="tlAudWave"></canvas><div id="trimL" class="trimsh" hidden></div><div id="trimR" class="trimsh" hidden></div><div id="ruler"></div><div id="tlBlocks"></div><div id="trimFrame" hidden><span class="tf-lab" id="tfLab"></span></div><i id="hIn" class="thandle" data-it="hInTip"></i><i id="hOut" class="thandle" data-it="hOutTip"></i><div id="cutsLayer"></div><div id="cutSel" hidden><span class="cutbar"><b id="cutSelLen"></b><button class="cutgo" id="cutGo" data-ic="cut" data-ic-size="14"><span data-i="cutGo"></span></button><button class="cutno" id="cutCancel" data-ic="zoomout" data-ic-size="12" data-ia="cancel"></button></span></div><div id="tlHead"></div><div id="tlTip" hidden></div></div></div>
     </div>
-    <div class="mu small" id="tlHint" data-i="tlHint"></div>
+    <div class="keybar" id="keyBar"></div>
   </div>
 
   <div class="right">
@@ -276,7 +286,7 @@
     </div>
 
     <div class="panel" id="p-fx" hidden>
-      <div class="phead"><h2 data-i="tabFx"></h2><p data-i="fxDesc"></p></div>
+      <div class="phead"><h2 data-i="tabFx"></h2><p data-i="fxDesc"></p><p class="tryhint" data-i="tryHint"></p></div>
       <div class="sec"><h3 data-i="fxFilter"></h3>
         <div class="tiles" id="fxFilters"></div>
         <div class="grp"><label><span data-i="fxStrengthL"></span> <b id="fxAmtV"></b></label><input type="range" id="fxAmt" min="0" max="1" step="0.05"></div></div>
@@ -432,7 +442,7 @@
         </div>
         <button class="act bad" id="cvClear" style="margin-top:6px" data-ic="trash"><span data-i="removeAll"></span></button></div>
     </div>
-    <div class="statusbar"><span data-i="shortcuts"></span><span class="sp"></span><span id="savedAt"></span></div>
+    <div class="statusbar"><span class="sp"></span><span id="savedAt"></span></div>
   </div>
 </section>
 
@@ -457,7 +467,7 @@
     </nav>
     <div class="setbody">
       <div class="setsec" data-sec="asr">
-        <div class="engcard" id="setEng"></div>
+        <div class="engcard compact" id="setEng"></div>
         <div class="grp"><label data-i="asrMode"></label>
           <div class="engpick" id="engPick">
             <button data-v="auto"><span data-ic="zap"></span><b data-i="asrAuto"></b><small data-i="epAuto"></small></button>
@@ -466,7 +476,7 @@
             <button data-v="browser"><span data-ic="film"></span><b data-i="asrBrowser"></b><small data-i="epPc"></small></button>
           </div>
           <select id="setAsr" hidden><option value="auto"></option><option value="groq"></option><option value="cloudflare"></option><option value="browser"></option></select>
-          <div class="mu small" data-i="asrModeD"></div></div>
+          <details class="mini-more"><summary data-i="asrOrderQ"></summary><div class="mu small" data-i="asrModeD"></div></details></div>
         <div class="grp"><label data-i="speechLang"></label><select id="setLang"></select></div>
         <div class="grp"><label data-i="glossaryL"></label><textarea id="setGlossary" rows="3" data-iph="glossaryPh"></textarea><div class="mu small" data-i="glossaryD"></div></div>
         <div class="mu small grp" data-i="asr2Hint"></div>
@@ -493,7 +503,7 @@
       <div class="setsec" data-sec="tr" hidden>
         <div class="grp"><label data-i="transTo"></label><select id="setTgt"></select></div>
         <div class="grp"><label data-i="translation"></label><select id="setEngine">
-          <option value="online" data-i="eOnline"></option><option value="chrome" data-i="eChrome"></option><option value="gemini" data-i="eGemini"></option></select>
+          <option value="best" data-i="eBest"></option><option value="online" data-i="eOnline"></option><option value="chrome" data-i="eChrome"></option><option value="gemini" data-i="eGemini"></option></select>
           <div class="mu small" data-i="eNote"></div></div>
         <div class="grp"><label data-i="gKey"></label><input type="password" id="setGKey" placeholder="AIza..." autocomplete="off">
           <div class="mu small" data-i="gKeyD"></div>
@@ -518,7 +528,7 @@
       </div>
     </div>
   </div>
-  <div class="actions"><span class="mu small ver" id="verLbl">Subtitle Studio 2.8 · 24. 12. 2026.</span><span class="spacer"></span><button class="btn primary" data-close="mdSettings" data-i="done"></button></div>
+  <div class="actions"><span class="mu small ver" id="verLbl">Subtitle Studio 2.9 (24. 12. 2026.)</span><span class="spacer"></span><button class="btn primary" data-close="mdSettings" data-i="done"></button></div>
 </div></div>
 
 <div class="overlay" id="mdSetup" hidden><div class="card setupcard">
@@ -543,7 +553,7 @@
   <div class="exhead"><span class="askic" data-ic="export" data-ic-size="20"></span><div><h2 data-i="export"></h2><span class="mu small" id="exSummary"></span></div></div>
   <div id="exOptions">
     <div class="exgrid">
-      <div class="expv"><div class="exthumb"><img id="exThumb" alt=""></div><div class="note" id="exScene"></div></div>
+      <div class="expv"><div class="exthumb"><img id="exThumb" alt=""></div><div class="exrange" id="exRange"><div class="er-bar" id="erBar"></div><div class="er-t" id="erText"></div></div><div class="note" id="exScene"></div></div>
       <div class="exopts">
         <h3 data-i="exWhat"></h3>
         <div class="excards" id="exWhat">
@@ -562,7 +572,7 @@
         <div hidden><select id="exCaps"><option value="with" data-i="exCapsWith"></option><option value="without" data-i="exCapsWithout"></option><option value="audio">audio</option><option value="srt">srt</option></select><select id="exSize"><option value="original" data-i="sizeOrig"></option><option value="720" selected>720p</option><option value="480">480p</option></select><select id="exSpeed"><option value="normal" data-i="exQNormal"></option><option value="high" data-i="exQHigh"></option></select></div>
       </div>
     </div>
-    <div class="actions"><button class="act" id="btnSrt" data-ic="list"><span data-i="dlSrt"></span></button><button class="act" id="btnProj" data-ic="files"><span data-i="exProj"></span></button><span class="spacer"></span><button class="btn" data-close="mdExport" data-i="close"></button><button class="btn primary" id="doExport" data-ic="export"><span data-i="makeVideo"></span></button></div>
+    <div class="actions"><span class="exmore"><span class="mu small" data-i="exAlso"></span><button class="linkbtn" id="btnSrt"><span data-i="dlSrt"></span></button><button class="linkbtn" id="btnProj"><span data-i="exProj"></span></button></span><span class="spacer"></span><button class="btn" data-close="mdExport" data-i="close"></button><button class="btn primary" id="doExport" data-ic="export"><span data-i="makeVideo"></span></button></div>
   </div>
   <div id="exResult" hidden>
     <div class="exdone"><span class="okic" data-ic="check" data-ic-size="26"></span><div><b data-i="exDone"></b><br><span class="mu small" id="exPath"></span></div></div>
@@ -586,7 +596,7 @@
   <div class="helphead"><h2 data-i="guide"></h2><button class="btn primary" id="btnTour" data-ic="play"><span data-i="tourGo"></span></button></div>
   <p class="mu small" data-i="helpLead"></p>
   <div class="helpgrid" id="helpGrid"></div>
-  <details class="keys"><summary data-i="keysTitle"></summary><div id="keysList"></div></details>
+  <details class="keys" open><summary data-i="keysTitle"></summary><div id="keysList"></div></details>
   <div class="actions"><button class="btn" data-close="mdHelp" data-i="close"></button></div>
 </div></div>
 
@@ -608,10 +618,15 @@
 <div class="overlay" id="mdCloud" hidden><div class="card" style="width:min(620px,94vw)">
   <h2 data-i="cloudT"></h2>
   <p class="mu small" data-i="cloudD"></p>
-  <div class="cloudkey"><span class="mu small" data-i="cloudKeyL"></span><code id="cloudKey"></code><button class="mini" id="cloudCopy" data-i="cloudCopy"></button></div>
-  <details class="grp"><summary data-i="cloudOther"></summary><div class="cloudother"><input type="text" id="cloudKeyIn" autocomplete="off" spellcheck="false" data-iph="cloudKeyPh"><button class="btn sm" id="cloudUse" data-i="cloudUse"></button></div></details>
-  <div class="cloudact"><button class="btn primary" id="cloudUpAll" data-ic="upload"><span data-i="cloudUpAll"></span></button><span class="mu small" id="cloudState"></span></div>
+  <div class="cloudmeter"><div class="cm-top"><b data-i="cloudUse2"></b><span id="cloudUsage"></span></div><div class="cm-bar"><i id="cloudBar"></i></div><span class="mu small" id="cloudState"></span></div>
+  <label class="hidecard" id="cloudAutoCard"><input type="checkbox" id="cloudAuto"><span class="hc-ic" data-ic="upload"></span><span class="hc-t"><b data-i="cloudAutoT"></b><span class="mu small" data-i="cloudAutoD"></span></span><span class="hc-sw"><i></i></span></label>
+  <div class="cloudact"><button class="btn primary" id="cloudUpAll" data-ic="upload"><span data-i="cloudUpAll"></span></button></div>
   <div class="cloudlist" id="cloudList"></div>
+  <details class="grp cloudkeys"><summary data-i="cloudOther"></summary>
+    <p class="mu small" data-i="cloudKeyD"></p>
+    <div class="cloudkey"><span class="mu small" data-i="cloudKeyL"></span><code id="cloudKey"></code><button class="mini" id="cloudCopy" data-i="cloudCopy"></button></div>
+    <div class="cloudother"><input type="text" id="cloudKeyIn" autocomplete="off" spellcheck="false" data-iph="cloudKeyPh"><button class="btn sm" id="cloudUse" data-i="cloudUse"></button></div>
+  </details>
   <div class="actions"><button class="btn" data-close="mdCloud" data-i="close"></button></div>
 </div></div>
 

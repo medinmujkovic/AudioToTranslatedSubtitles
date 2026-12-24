@@ -26,3 +26,6 @@ export const list = async key => (await (await call(key, "GET")).json()).project
 export const get = async (key, pid) => (await call(key, "GET", pid)).text();
 export const put = (key, pid, text) => call(key, "PUT", pid, text);
 export const remove = (key, pid) => call(key, "DELETE", pid);
+
+// the Worker's limits per key (worker/index.js SYNC_PER_KEY and SYNC_MAX)
+export const PER_KEY = 200, MAX_BYTES = 400 * 1024;

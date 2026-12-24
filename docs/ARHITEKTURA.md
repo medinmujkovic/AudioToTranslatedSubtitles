@@ -150,3 +150,16 @@ Ako `/api/health` nije dostupan (stariji raspored), stranica traži odvojene Wor
 * `av.shift`: zvuk se može pomjeriti u vremenu prema slici (srednji dio reda Zvuk). Pregled tada utiša video i pušta zvuk iz skrivene kopije; izvoz čita svaki dio s pomjerenog mjesta (`clipSound`).
 * Makaze: dio se za uklanjanje označava samo kad su makaze uključene; inače prevlačenje po redu Snimak samo pomjera kursor. Delete briše ono što je zadnje izabrano (titl, naslov ili element, zamagljivanje).
 * Plejer: skok 5 s, traka klipa s vremenom pod mišem, jačina pregleda, cijeli ekran (F). Zatvoren prozor zaustavlja svoj video.
+
+## v29: vremenska linija kao u montažnim programima, jasniji pregled i izvoz
+
+* Redovi ispod Slike i Zvuka prave se u kodu (`tlRows`, `features/lanes.js`): Titlovi, Naslovi, Elementi, Efekti, Zamagli. Blokovi koji se preklapaju idu jedan ispod drugog, pa je svaki vidljiv i klikabilan. Vremenska linija se pomiče gore i dolje u svom okviru.
+* Red Efekti (`panels/fxtrack.js`): svaki uključeni efekat je blok. `scene.fx.rng` čuva vrijeme efekta `{ k: [od, do] }` (`cleanRanges`, `fxAt` u `scene.js`); bez vremena efekat radi cijeli klip. Ulaz, izlaz i spori pokret kamere su blokovi bez povlačenja.
+* Izbor: `S.lastPick` zna i za efekat (`selFx`) i video u okviru (`selMain`). Delete na videu sklanja ga iz okvira (zvuk ostaje) i otvara izbor slike ili videa umjesto njega (`deleteMain`). Traka alata prikazuje šta je izabrano (`renderSelChip`); klik otvara iste opcije kao desni klik. Desni klik postoji i na redovima Slika i Zvuk i na prijedlozima klipova.
+* Pregled na videu: prelazak mišem preko pločice efekta, filtera, animacije ili brzog stila pokazuje izbor na samom videu (`hoverTry`); prava izmjena je tek na klik.
+* Titl može imati svoj izgled (`seg.own`: boja, veličina, kutija; `cleanOwn` u `core.js`), preko izgleda svih titlova, i u pregledu i u izvozu.
+* Fontovi: 19 besplatnih fontova (SIL OFL 1.1, paketi Fontsource sa npm, samo latinica i proširena latinica), `ui/fontpick.js` za izbor, `ensureFont` prije izvoza.
+* Plejer aplikacije (`ui/player.js`) za pregled klipa, izvoz i probni klip; vrijeme u uređivaču broji od početka klipa. Talas zvuka pokazuje glasnoću (RMS), i za duge snimke.
+* Prije rada: izbornik kaže kako se prepoznaje govor i ko prevodi (zadano "najbolji dostupan": Gemini s ključem, inače Google), uz "ne pitaj više". Jezik aplikacije je i u zaglavlju.
+* Projekti na serveru: prikaz zauzetog mjesta (200 projekata po 400 KB po ključu) i automatsko čuvanje otvorenog projekta nekoliko sekundi nakon izmjene.
+* Klizači mijenjaju vrijednost točkićem samo kad su kliknuti, pa skrolanje panela ništa ne mijenja.

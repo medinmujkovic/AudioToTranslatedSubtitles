@@ -425,7 +425,7 @@ export function buildCues(segs, wrap, { maxLines = 2, forExport = false } = {}) 
       const nT = (spaced ? p.split(/\s+/).filter(Boolean) : Array.from(p)).length;
       let d = dur * wts[k] / tot;
       if (real && k < pages.length - 1 && real[wi + nT]) d = Math.max(0.3, num(real[wi + nT][0]) - t);   // the next page starts with its first word
-      const pl = wrap(p), cue = { s: t, e: t + d, lines: pl.length ? pl : [""], raise: num(g.raise), ghost, last: k === pages.length - 1 };
+      const pl = wrap(p), cue = { s: t, e: t + d, lines: pl.length ? pl : [""], raise: num(g.raise), ghost, last: k === pages.length - 1, own: cleanOwn(g.own) };
       if (real) cue.wt = real.slice(wi, wi + nT).map(x => num(x[0]));
       cues.push(cue);
       t += d; wi += nT;
@@ -487,4 +487,15 @@ export function collapseRepeats(words, max = 6) {
     if (run <= max) out.push(w);
   }
   return out;
+}
+
+// A caption's own look, over the look of all captions: its colour, size and box. Anything else stays as for all captions.
+export function cleanOwn(o) {
+  if (!o || typeof o !== "object") return null;
+  const out = {}, hex = v => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+  if (hex(o.textColor)) out.textColor = o.textColor;
+  if (Number.isFinite(+o.size) && +o.size >= 1 && +o.size <= 12) out.size = Math.round(+o.size * 10) / 10;
+  if (typeof o.box === "boolean") out.box = o.box;
+  if (hex(o.boxColor)) out.boxColor = o.boxColor;
+  return Object.keys(out).length ? out : null;
 }

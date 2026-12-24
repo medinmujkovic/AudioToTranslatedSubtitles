@@ -65,6 +65,7 @@ function enhance(r) {
     inp.addEventListener("keydown", e => { if (e.key === "Enter") done(true); else if (e.key === "Escape") done(false); });
     inp.addEventListener("blur", () => done(true), { once: true });
   });
-  box.addEventListener("wheel", e => { if (r.disabled) return; e.preventDefault(); set(cur() + (e.deltaY < 0 ? 1 : -1) * inc(), "change"); }, { passive: false });
+  // the wheel changes the value only after the field was clicked (has focus): scrolling the panel never changes a setting by accident
+  box.addEventListener("wheel", e => { if (r.disabled || document.activeElement !== val) return; e.preventDefault(); set(cur() + (e.deltaY < 0 ? 1 : -1) * inc(), "change"); }, { passive: false });
   paint();
 }
