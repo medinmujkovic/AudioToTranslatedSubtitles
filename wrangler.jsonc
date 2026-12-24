@@ -12,8 +12,6 @@
   "ai": {
     "binding": "AI"
   }
-  // Saving projects on the server (optional). Make a D1 database in the Cloudflare dashboard (Storage & Databases > D1),
-  // then remove the two slashes in front of the lines below and put its id in database_id. Without it the page still works
-  // and says that saving on the server is not turned on.
-  // ,"d1_databases": [ { "binding": "DB", "database_name": "subtitle-studio", "database_id": "PUT-THE-ID-HERE" } ]
+  // Saving projects on the server: the D1 database "subtitle-studio", available to the Worker as DB.
+  ,"d1_databases": [ { "binding": "DB", "database_name": "subtitle-studio", "database_id": "be12f3d9-582d-455d-8b63-c34789a67f7c" } ]
 }
