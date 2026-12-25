@@ -1,6 +1,6 @@
 // The clip's sound settings: range, volume, fades, evening out, music with ducking under the captions.
 import assert from "node:assert/strict";
-import { cleanAv, gainAt, duckAt, processSound, normalize, isPlainAv } from "../public/js/features/audiofx.js";
+import { cleanAv, gainAt, duckAt, processSound, normalize, isPlainAv } from "../public/legacy/js/features/audiofx.js";
 
 const av = cleanAv({});
 assert.ok(isPlainAv(av));

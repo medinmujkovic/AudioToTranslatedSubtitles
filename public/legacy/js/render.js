@@ -56,7 +56,7 @@ export function animState(kind, rel, dur, H) {
   }
 }
 
-function roundRect(ctx, x, y, w, h, r) {
+export function roundRect(ctx, x, y, w, h, r) {
   r = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
   ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.arcTo(x + w, y, x + w, y + r, r);
@@ -229,13 +229,13 @@ function mk(name, w, h) {
   return c;
 }
 // draws `src` (sw x sh) so that it covers the rectangle dx,dy,dw,dh; the overflow is cropped evenly
-function coverDraw(ctx, src, sw, sh, dx, dy, dw, dh) {
+export function coverDraw(ctx, src, sw, sh, dx, dy, dw, dh) {
   const k = Math.max(dw / sw, dh / sh), cw = dw / k, ch = dh / k;
   ctx.drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, dx, dy, dw, dh);
 }
 // The blurred video as background: the picture is shrunk and stretched back, in two steps. No ctx.filter, so it is cheap
 // (it runs for every exported frame) and looks the same in every browser.
-function blurredBackdrop(ctx, W, H, video, vw, vh, blur) {
+export function blurredBackdrop(ctx, W, H, video, vw, vh, blur) {
   const div = 6 + blur * 0.34;
   const w1 = Math.max(8, Math.round(W / div)), h1 = Math.max(8, Math.round(H / div));
   const a = mk("bgA", w1, h1), ax = a.getContext("2d"); ax.imageSmoothingQuality = "high";
@@ -382,7 +382,7 @@ export function previewFx(ctx, W, H, fx, t) {
   drawOverlays(ctx, W, H, fx, t);
 }
 // Glitch: in short bursts the picture splits into colour copies and a few strips slide sideways
-function drawGlitch(ctx, W, H, r, fx, t) {
+export function drawGlitch(ctx, W, H, r, fx, t) {
   const g = glitchAt(fx && fx.glitch, t); if (!g) return;
   const off = Math.round(W * 0.012 * g) || 1, cv = ctx.canvas;
   ctx.save();
@@ -403,7 +403,7 @@ function drawGlitch(ctx, W, H, r, fx, t) {
 }
 // Vignette (darker edges), film grain, VHS lines, light leak and cinema bars over the whole frame, under the titles and the captions
 let grainTile = null;
-function drawOverlays(ctx, W, H, fx, t) {
+export function drawOverlays(ctx, W, H, fx, t) {
   if (!fx) return;
   if (fx.vhs > 0) {               // VHS: thin dark lines, a soft rolling band and a little colour bleed
     ctx.save(); ctx.globalAlpha = 0.18 * fx.vhs; ctx.fillStyle = "#000";
@@ -459,6 +459,7 @@ export function drawFrame(ctx, W, H, video, t, state) {
     ctx.restore();
     drawCovers(ctx, W, H, state.covers, t, video, state.imgs);
   }
+  if (state.watermark) drawWatermark(ctx, W, H);
   if (state.showCaptions === false) return;
   // only one caption at a time, the same one the live preview shows
   const cue = (state.cues || []).find(c => t >= c.s && t < c.e);
@@ -470,4 +471,13 @@ export function captionInAppZone(W, H, st) {
   const sz = st.safe; if (!sz) return false;
   const z = captionZone(W, H, st, null);
   return z.cy + z.h / 2 > H * (1 - sz.b) + 1;
+}
+
+// the plan's watermark: the product's name small in the top right corner, away from captions and app buttons
+export function drawWatermark(ctx, W, H) {
+  const fs = Math.max(12, Math.round(Math.min(W, H) * 0.032));
+  ctx.save(); ctx.font = `700 ${fs}px "Plus Jakarta Sans", Arial, sans-serif`; ctx.textAlign = "right"; ctx.textBaseline = "top";
+  ctx.globalAlpha = 0.7; ctx.fillStyle = "#000"; ctx.fillText("Subtitle Studio", W - fs + 1, fs + 1);
+  ctx.globalAlpha = 0.85; ctx.fillStyle = "#fff"; ctx.fillText("Subtitle Studio", W - fs, fs);
+  ctx.restore();
 }

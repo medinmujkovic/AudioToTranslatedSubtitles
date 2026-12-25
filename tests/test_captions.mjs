@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { cps, warnings, countMatches, replaceAll, shift, moveEdge, coverPlan, mergeCovered, moveRange, CPS_MAX } from "../public/js/captions.js";
-import { peaks } from "../public/js/wave.js";
+import { cps, warnings, countMatches, replaceAll, shift, moveEdge, coverPlan, mergeCovered, moveRange, CPS_MAX } from "../public/legacy/js/captions.js";
+import { peaks } from "../public/legacy/js/wave.js";
 
 // reading speed
 assert.equal(cps({ tr: "", s: 0, e: 2 }), 0);
@@ -71,7 +71,7 @@ assert.ok(win[0] > 0 && win[2] === 0);
 console.log("CAPTIONS ALL PASSED");
 
 // ---- auto fix
-import { autoFix, cutRange } from "../public/js/captions.js";
+import { autoFix, cutRange } from "../public/legacy/js/captions.js";
 {
   const before = [
     { s: 0, e: 3, tr: "one two three" },                                  // overlaps the next

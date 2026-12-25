@@ -1,5 +1,5 @@
 // Tests of sync.js on synthetic audio: bursts of "speech" (harmonics with a syllable rhythm) at known times, over a noise floor.
-import * as Y from "../public/js/sync.js";
+import * as Y from "../public/legacy/js/sync.js";
 let fails = 0;
 const ok = (name, cond, extra) => { if (!cond) { fails++; console.log("FAIL", name, extra ?? ""); } };
 const SR = 16000;

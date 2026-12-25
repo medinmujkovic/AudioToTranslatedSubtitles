@@ -1,4 +1,4 @@
-import * as K from "../public/js/clipper.js";
+import * as K from "../public/legacy/js/clipper.js";
 let fails = 0; const ok = (n, c, x) => { if (!c) { fails++; console.log("FAIL", n, x ?? ""); } };
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 

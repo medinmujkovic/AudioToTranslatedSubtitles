@@ -1,4 +1,4 @@
-import { findClips } from "../public/js/finder.js";
+import { findClips } from "../public/legacy/js/finder.js";
 import fs from "fs";
 const d = JSON.parse(fs.readFileSync(new URL("./fixtures_finder.json", import.meta.url)));
 const db = Float32Array.from(d.db);

@@ -1,6 +1,6 @@
 // Moving a caption pushes the neighbours instead of stopping at them
 import assert from "node:assert/strict";
-import { pushMove } from "../public/js/captions.js";
+import { pushMove } from "../public/legacy/js/captions.js";
 const others = [{ s: 0, e: 1 }, { s: 3, e: 4 }, { s: 4.2, e: 5 }];
 let r = pushMove({ s: 1.5, e: 2.5 }, 2.5, others, 10);
 assert.equal(r.a, 2.5);

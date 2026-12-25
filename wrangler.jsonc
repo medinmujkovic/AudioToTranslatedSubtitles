@@ -1,19 +1,26 @@
 {
-  // Subtitle Studio: one Worker with the page (./public) and the API (./worker/index.js).
+  // Subtitle Studio: one Worker with the page (built into ./dist by Vite) and the API (worker/index.ts).
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "subtitle-studio",
-  "main": "worker/index.js",
+  "main": "worker/index.ts",
   "compatibility_date": "2025-09-01",
+  // wrangler runs this before every deploy, so Cloudflare builds the app (into ./dist) by itself after each commit
+  "build": { "command": "npm run build" },
   "assets": {
-    "directory": "./public",
-    "binding": "ASSETS"
+    "directory": "./dist",
+    "binding": "ASSETS",
+    // addresses like /editor or /admin get the app's index.html; /api/* always goes to the Worker
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
   },
   // Workers AI, for the "Cloudflare" recognition engine (free daily allowance, see README)
   "ai": {
     "binding": "AI"
+  },
+  // Accounts, encrypted projects, limits and settings live in this D1 database
+  "d1_databases": [ { "binding": "DB", "database_name": "subtitle-studio", "database_id": "be12f3d9-582d-455d-8b63-c34789a67f7c" } ],
+  "vars": {
+    // the e-mail that becomes administrator when it registers; empty: the first account to register is the administrator
+    "ADMIN_EMAIL": ""
   }
-  // Saving projects on the server (optional). Make a D1 database in the Cloudflare dashboard (Storage & Databases > D1),
-  // then remove the two slashes in front of the lines below and put its id in database_id. Without it the page still works
-  // and says that saving on the server is not turned on.
-  ,"d1_databases": [ { "binding": "DB", "database_name": "subtitle-studio", "database_id": "be12f3d9-582d-455d-8b63-c34789a67f7c" } ]
 }

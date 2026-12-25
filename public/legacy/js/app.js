@@ -101,7 +101,7 @@ function defaultStyle() {
 let SET = { ui: "bs", lang: "auto", tgt: "en", model: "base", engine: "best", auto: true, fast: true, gkey: "", gmodel: "gemini-flash-lite-latest", polish: false, device: "auto", host: "", asr: "auto", asrHost: "", groqKey: "", groqModel: "whisper-large-v3-turbo", glossary: "", fixText: true, view: "normal" };
 const FIRST_RUN = !store.get("ss_set3", "");   // nothing saved yet: the welcome window asks for the language and offers the tour
 try { Object.assign(SET, JSON.parse(store.get("ss_set3", "{}"))); } catch (e) {}
-if (FIRST_RUN) SET.ui = (navigator.language || "").toLowerCase().startsWith("en") ? "en" : "bs";
+if (FIRST_RUN) SET.ui = (() => { try { const l = localStorage.getItem("ss30_lang"); if (l === "bs" || l === "en") return l; } catch (e) { /* default below */ } return (navigator.language || "").toLowerCase().startsWith("en") ? "en" : "bs"; })();
 // v29: "best available" translation is the default (Gemini with a key, otherwise Google)
 if (!SET.v29) { if (SET.engine === "online") SET.engine = "best"; SET.v29 = true; }
 // v26: both Gemini improvements are on by default (they only run when a Gemini key exists)
@@ -1030,7 +1030,7 @@ function saveNow() {
   const v = S.video, meta = { at: Date.now(), clipS: v.clipS != null ? v.clipS : (v.windowed ? v.t0 : null), clipE: v.clipE != null ? v.clipE : (v.windowed ? v.t0 + v.dur : null), thumb: projThumb() };
   store.set(projKey(), JSON.stringify({ segs: S.segs, style: S.style, covers: S.covers, srcLang: S.srcLang, tgt: S.tgtLang, imgs: S.imgData, scene: S.scene, trim: S.trim, safe: S.safe, off: S.video.off, rec: S.rec, trs: S.trs || null, cuts: S.cuts || [], av: S.av || null, meta }));
   store.set("ss_style", JSON.stringify(S.style));
-  rememberScene(); cloudSoon();
+  rememberScene(); cloudSoon(); toParent({ type: "saved", key: projKey(), raw: store.get(projKey(), "") || "", name: S.video.name });
   S.carry = { name: S.video.name, covers: S.covers.filter(c => c.whole).map(c => ({ ...c })) };
   $("#savedAt").textContent = t("savedAt", new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
 }
@@ -1266,7 +1266,7 @@ function paintScene() {
 }
 function sceneState(captions) {
   return { cues: captions ? buildCues(true) : [], style: capStyle(), covers: S.covers, imgs: S.imgs, anchor: anchorVid(), scene: S.scene,
-    src: { w: S.video.w, h: S.video.h }, hasVideo: S.video.hasVideo !== false, showCaptions: captions, bgVideo: bgClip.el, mainEl: mainEl(), dur: S.trim ? S.trim.b - S.trim.a : S.video.dur, kbFrom: S.trim ? S.trim.a : 0,
+    src: { w: S.video.w, h: S.video.h }, hasVideo: S.video.hasVideo !== false, showCaptions: captions, watermark: !!PLAN.watermark, bgVideo: bgClip.el, mainEl: mainEl(), dur: S.trim ? S.trim.b - S.trim.a : S.video.dur, kbFrom: S.trim ? S.trim.a : 0,
     vr: S.av && S.av.pic ? S.av.pic : null, capStarts: S.segs.map(g => num(g.s)) };
 }
 function applySceneStage() {
@@ -4115,9 +4115,29 @@ $("#qTools").onclick = e => {
 // the other videos of the page get the app's own player
 const PV = makePlayer($("#pvid"), { icon, fmt, t });
 makePlayer($("#clipVid"), { icon, fmt, t }); makePlayer($("#exPlay"), { icon, fmt, t });
+/* ---------- inside the v30 app ----------
+   The new app (React, src/) shows this editor in a frame at /editor. It sends a file to open and the interface language;
+   this editor tells it when it is ready and when a project is saved (the new app then saves it, encrypted, to the account). */
+const EMBEDDED = new URLSearchParams(location.search).has("embedded") && window.parent !== window;
+// the plan's export rules, sent by the app (src/lib/session.tsx): a watermark on exported videos when the plan has one
+const PLAN = { watermark: false };
+function toParent(msg) { if (EMBEDDED) { try { window.parent.postMessage(msg, location.origin); } catch (e) { /* no parent */ } } }
+if (EMBEDDED) {
+  document.body.classList.add("embedded");
+  window.addEventListener("message", e => {
+    if (e.origin !== location.origin || !e.data || typeof e.data !== "object") return;
+    const m = e.data;
+    if (m.type === "open-file" && m.file instanceof File) openFile(m.file);
+    if (m.type === "lang" && (m.lang === "bs" || m.lang === "en") && m.lang !== SET.ui) { SET.ui = m.lang; saveSet(); applyUi(); }
+    if (m.type === "plan" && m.plan && typeof m.plan === "object") PLAN.watermark = m.plan.watermark === true;
+    if (m.type === "project" && typeof m.key === "string" && m.key.startsWith("ss3:") && typeof m.raw === "string") store.set(m.key, m.raw);
+  });
+}
 /* ---------- start ---------- */
 syncLangs(); applyUi(); NAV.pop = true; showView("home"); NAV.pop = false;
 requestAnimationFrame(tick);
 // first visit: the language and the short tour (the setup guide for keys stays under Priprema in the header)
-if (FIRST_RUN) welcome();
+// inside the v30 app the language comes from the app, so the welcome window is not shown there
+if (FIRST_RUN && !EMBEDDED) welcome();
 else if (!SET.setupDone && !SET.groqKey && !SET.gkey) openSetup();
+toParent({ type: "ready" });

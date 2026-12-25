@@ -1,100 +1,116 @@
 # Subtitle Studio
 
-Alat za pripremu kratkih videa i klipova iz predavanja, sve u pregledniku. Prevučeš snimak, izabereš format (9:16, 1:1, 4:5, 16:9), pozadinu i naslove, skratiš ga mišem, po želji aplikacija prepozna govor (Whisper) i prevede ga, a izvoz je MP4 sa ili bez titlova, ili samo SRT. Video ne napušta tvoj računar.
+Captions, short clips and video editing in the browser. Speech recognition, translation, social media formats and MP4 export, with free accounts whose projects are encrypted end to end.
 
-## Kako radi
+**Live:** https://subtitle-studio.captions.workers.dev
 
-* **Prepoznavanje govora** ima tri motora. Zadano ih program sam bira i redom isprobava: Groq (samo ako uneseš vlastiti besplatni ključ), zatim Cloudflare Workers AI, a na kraju model na tvom računaru (Whisper u pregledniku). Ako jedan zataji ili potroši dnevnu besplatnu količinu, preuzima sljedeći. U Postavkama se može izabrati i jedan određeni motor.
-* **Ispravak teksta** (nije obavezan) radi Gemini s vlastitim besplatnim ključem. Ispravak ne smije mijenjati smisao: preveliki prepravci se odbacuju, a original se može vratiti jednim dugmetom.
-* **Prevod** ide kroz ugrađeni prevodilac preglednika (ako postoji), Google, MyMemory ili Gemini.
-* **Dugi snimci** (preko 8 minuta) otvaraju spisak prijedloga klipova. Običan prijedlog traži žive dijelove po zvuku. **Pametno klipovanje** nakon toga prepozna govor samo u tim dijelovima, pomakne granice na početak i kraj rečenice, a uz Gemini ključ klipove ocijeni i imenuje. Prepoznate riječi se pamte, pa otvaranje klipa odmah daje titlove.
-* **Okvir (scena)**: format slike, pozadina (boja ili tvoja slika), video kao pokretni i kadrirani okvir, do 12 tekstova s animacijom. Sve se radi mišem. Okvir se može spremiti kao predložak i pamtiti za sljedeći klip. Detalji u [docs/ARHITEKTURA.md](docs/ARHITEKTURA.md).
-* **Jedan ekran za uređivanje** (v21): lijevo traka s ikonicama (Titlovi, Stil, Tekst, Video, Efekti, Pozadina, Zaklone), desno samo postavke izabranog, gore tri koraka (Otvori, Uredi, Izvezi) i jedno svijetlo dugme Izvezi. Desni klik na titl, tekst, sliku ili blok na vremenskoj liniji otvara meni. Prečice S (podijeli), Delete, Ctrl+D (dupliraj), magnet za lijepljenje rubova i zum vremenske linije (Ctrl+točkić).
-* **Efekti**: osam filtera boje s jačinom, lagani pokret kamere kroz klip i animacije titlova (iskakanje, pojavljivanje, klizanje, isticanje riječi, kucanje slovo po slovo). Vide se u pregledu i u izvozu.
-* **Pozadina**: boja, slika, zamućeni isti video ili drugi video koji se vrti u krug bez zvuka. Spušta se mišem na sliku ili u panel Pozadina. Drugi video se ne čuva u pregledniku. Sam snimak se može sakriti (ostaje samo njegov zvuk), pa se vidi samo pozadina, tekstovi i titlovi.
-* **Skraćivanje i produžavanje** označavanjem početka i kraja na vremenskoj liniji (ili tasterima I i O). Klip iz "Pronađi klipove" se otvara unutar cijelog snimka, pa mu se granice mogu povući bilo gdje; dodani dio se sam prepozna i prevede. Izvoz i SRT sadrže samo označeni dio.
-* **Povlačenje kao u drugim alatima**: titlove na slici povlačiš u svim smjerovima (uglovi mijenjaju veličinu slova, dvostruki klik vraća na sredinu), zaklone i naslove povlačiš na slici, a svaki blok na vremenskoj liniji (titl, zaklona, naslov) pomjeraš u vremenu, rubovima mijenjaš početak i kraj. Razmak pokreće video, Delete briše zaklonu ili naslov, Ctrl+Z i Ctrl+Y poništavaju i vraćaju.
-* **Zone aplikacija za 9:16**: iznad slike su dugmad formata, a za 9:16 se prikažu zone koje TikTok i Instagram prekrivaju. Titlovi su zadano izvan njih; kad ih povučeš niže, zona se samo zažuti kao upozorenje. Brojevi su približni (Meta objavljuje 14, 35 i 6 posto za oglase, za TikTok i Shorts su to zaokruženi podaci iz uputstava za autore), pa ih provjeri na svom telefonu.
-* **Sinkronizacija sa zvukom**: nakon prepoznavanja titlovi se poravnaju prema stvarnom zvuku (pomak cijelog niza i pomjeranje granica na početke i krajeve govora). Dugmad "Poravnaj sa zvukom" i "Svi ranije/kasnije (0,1 s)" ostaju za ručni ispravak.
-* **Redoslijed nije obavezan**: izvoz je moguć prije prepoznavanja i prevoda, a oba se mogu isključiti u prvom izboru.
-* **Popravi upozorenja** mijenja samo vremena titlova (preklapanja, prekratki i prebrzi), nikad tekst.
-* **Priprema** (dugme u zaglavlju) vodi kroz besplatne ključeve za Groq i Gemini i odmah provjerava rade li.
-* **Izvoz** radi u pregledniku (WebCodecs i mp4-muxer), bez slanja videa bilo kuda.
+- **The video never leaves the computer.** Decoding, editing and export run in the browser (WebCodecs).
+- **Zero-knowledge accounts.** The browser derives the sign-in proof and the project key from the password. The server stores only ciphertext and hashes, so neither the server nor the administrator can read a project.
+- **Free, with fair limits.** Daily speech-recognition minutes per account or guest. Users can add their own free Groq or Gemini key, or run Whisper on their own computer without limits.
+- **One Cloudflare Worker.** It serves the app (static assets) and the API (Hono), with D1 for accounts and Workers AI for recognition.
 
-Više u [docs/ARHITEKTURA.md](docs/ARHITEKTURA.md).
+## Features
 
-## Pokretanje na računaru
+| Area | What it does |
+| --- | --- |
+| Speech to captions | Whisper through Workers AI, Groq or in the browser (Transformers.js); word timing; Bosnian, Croatian, Serbian, English and more |
+| Translation | The best available engine: Gemini with the user's key, otherwise Google, then MyMemory |
+| Clips | Finds the best parts of long recordings (pauses, sentence borders, optional AI scoring) |
+| Editor | Multi-track timeline (video, pictures, sound, titles, captions, effects): drag and drop, move between tracks, trim, split, remove a part, snapping, zoom to fit, undo and redo |
+| Picture | Formats 9:16 / 1:1 / 4:5 / 16:9 / original, app safe zones, picture in picture with handles, crop, colour filters, motion, background removal (MediaPipe, in the browser) |
+| Export | MP4 (H.264 + AAC) up to 1080p, SRT and VTT in every language, project file, everything in one ZIP |
+| AI | Best parts of a long recording, titles, description and hashtags for posting, text correction (own Groq or Gemini key, or the server with a daily limit) |
+| Brand | Brand kit (colours, fonts, logo) and series templates, kept in the account |
+| Free material | Pexels videos and photos (author shown with each), Freesound sounds (CC0 only), DeepL translation, all with the user's own free keys through a narrow proxy (`/api/ext`) |
+| Quick edits | Remove pauses in speech (jump cuts) by the sound, locally |
+| Accounts | E-mail and password, recovery key, encrypted project sync, automatic saving |
+| Administration | Users, plans (Free / Pro), per-user limits, guest minutes, watermark switch, statistics without access to content |
+| Interface | Three looks (Studio, Creative, Clean) in dark and light, Bosnian and English, real URLs |
 
-Potrebni su Node.js 22 ili noviji.
+## Architecture
 
 ```
+Browser                                                     Cloudflare
+┌───────────────────────────────────────────┐          ┌──────────────────────────────────────┐
+│ React app (src/)                          │  /api/*  │ Worker (worker/index.ts, Hono)       │
+│  routes, accounts, projects, admin        ├─────────►│  auth · projects · usage · admin     │
+│  vault.ts: PBKDF2 / HKDF / AES-GCM        │          │  /api/asr ──► Workers AI (Whisper)   │
+│                                           │          │  D1: users, sessions, vault,         │
+│  editor frame (public/legacy/)            │          │      usage_daily, attempts, settings │
+│   WebCodecs decode/encode, canvas render  │◄─────────┤  static assets (./dist)              │
+└───────────────────────────────────────────┘  assets  └──────────────────────────────────────┘
+```
+
+The full description of every module and route is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+### Tech stack
+
+- **Frontend:** React 18, TypeScript, Vite, React Router, the Web Crypto API.
+- **Editor:** React components over a pure timeline model (`src/editor/model.ts`) with undo and redo; projects and their files in IndexedDB; export with mediabunny (WebCodecs).
+- **Engine:** the ES modules in `public/legacy/js` (drawing, captions, recognition, translation, clip finder), shared with the classic editor at `/editor/classic`.
+- **Backend:** Cloudflare Workers with the Hono framework, D1 (SQLite) and Workers AI.
+- **Tests:** Vitest (crypto, plans), Node tests (caption logic, worker), Playwright (UI).
+
+## Project layout
+
+```
+src/                 React app
+  editor/            the editor: model, store, compositor, playback, export, speech, translation, AI, background removal
+  editor/ui/         timeline, preview, inspector, library panels, export, settings and help windows
+  pages/             Home, Projects, Auth, Account, Admin, Legal
+  components/        Layout (header, editor frame), ui (buttons, switches, dialogs, toasts)
+  lib/               api, session (accounts), vault (encryption), bridge (editor messages), local projects, prefs
+  styles/            design tokens for three looks in dark and light, app styles
+public/legacy/       the engine modules and the classic editor (in a frame at /editor/classic)
+public/_headers      security headers (CSP)
+worker/              index.ts (routes), db.ts (schema), plans.ts (limits), legacy.js (speech recognition, model files)
+migrations/          the D1 schema for reference (the Worker creates tables on first use)
+tests/               unit, worker and UI tests
+```
+
+## Run locally
+
+```bash
 npm install
-npm run dev
+npm run build          # builds the app into ./dist
+npx wrangler dev       # app and API on http://localhost:8787 (local D1)
+npm test               # unit and worker tests
+npm run test:ui        # classic editor UI tests (Playwright, Chrome)
 ```
 
-Stranica se otvara na `http://localhost:8787`. Veza AI (Cloudflare Workers AI) se i kod lokalnog pokretanja obraća Cloudflareu, pa može tražiti prijavu (`npx wrangler login`). Bez toga stranica radi s motorom na računaru.
+For work on the React app with hot reload, run `npm run dev` (Vite) next to `npx wrangler dev`. Vite sends `/api` to the Worker.
 
-## Objava na Cloudflareu preko GitHuba
+## Deploy
 
-1. Postavi ovaj repozitorij na GitHub.
-2. U Cloudflareu: Workers & Pages, Create application, GitHub (prvi put treba odobriti Cloudflareovu GitHub aplikaciju), izaberi repozitorij, Save and Deploy.
-3. Ime Workera mora biti isto kao `name` u `wrangler.jsonc`, a to je `subtitle-studio`. Ako se ne poklapaju, izgradnja se prekida s greškom.
-4. Build command ostavi prazno, Deploy command ostavi zadano (`npx wrangler deploy`).
-5. Od tada svaki `git push` na glavnu granu objavljuje novu verziju.
+The repository is connected to the Cloudflare Worker `subtitle-studio` (Workers Builds). Every commit to `main`:
 
-Veza za Workers AI se dodaje sama iz `wrangler.jsonc` (`ai.binding`), ručno se ništa ne podešava.
+1. installs the dependencies,
+2. runs `npx wrangler deploy`, which first runs the `build` command from `wrangler.jsonc` (`npm run build`),
+3. uploads `./dist` and the Worker.
 
-Ručna objava bez GitHuba: `npm run deploy`.
+Bindings in `wrangler.jsonc`:
 
-## Besplatne granice
+| Binding | Purpose |
+| --- | --- |
+| `AI` | Workers AI, for server speech recognition |
+| `DB` | D1 database `subtitle-studio`: accounts, encrypted projects, usage, settings |
+| `ADMIN_EMAIL` | the e-mail that becomes administrator; empty means the first account to register |
+| `SECRET` (optional secret) | salt for hashed network addresses and decoy salts; set with `npx wrangler secret put SECRET` |
 
-Cloudflare Workers AI daje 10.000 neurona dnevno besplatno (oko 214 minuta zvuka, dijeli se među svim korisnicima stranice), a brojač se vraća u ponoć po UTC. Izvor: https://developers.cloudflare.com/workers-ai/platform/pricing/. Kad se potroši, aplikacija sama prelazi na sljedeći motor.
+## Security model
 
-## Struktura
+| Data | Where it is | Who can read it |
+| --- | --- | --- |
+| Video and sound | the user's computer (IndexedDB of the browser) | the user only (sound pieces go to the chosen recognition engine) |
+| Password | never stored or sent | nobody |
+| Sign-in proof | SHA-256 of an HKDF output of PBKDF2-SHA256 (310 000 rounds) | nobody (one-way) |
+| Project key | wrapped with AES-GCM by the password key and by the recovery key | the user only |
+| Projects | AES-256-GCM ciphertext in D1 | the user only |
+| Caption text for AI | sent only when an AI tool is used, to the chosen model | not stored (only the count of requests) |
+| Usage | seconds and AI requests per day per account, or per hashed network address | the administrator (numbers only) |
 
-```
-public/            ono što stiže u preglednik
-  index.html
-  css/styles.css
-  js/              app.js (sučelje), core.js (titlovi, tekst), asr.js (izbor motora),
-                   finder.js (pronalazak klipova po zvuku), clipper.js (pametno klipovanje),
-                   captions.js (upozorenja o brzini čitanja, popravak vremena, traži i zamijeni, pomjeranje titla),
-                   scene.js (okvir: format, pozadina, video okvir, tekstovi; čiste funkcije),
-                   wave.js (valni oblik zvuka na vremenskoj liniji),
-                   render.js (izvoz), translate.js,
-                   i18n.js (tekstovi), whisper-worker.js (model na računaru)
-  js/ui/           modal.js (prozor za pitanja), numfield.js (polja umjesto klizača), tour.js (obilazak),
-                   player.js (plejer aplikacije), colors.js (polja boja), fontpick.js (izbor fonta)
-  js/panels/       zvuk, izrez, efekti, animacije naslova, elementi, jezici, AI kartica, fxtrack.js (red Efekti na liniji)
-  fonts/, css/fonts.css  fontovi za titlove i naslove (SIL OFL 1.1, licence u fonts/licenses)
-  js/features/     projects.js, cuts.js, usage.js, audioread.js (zvuk dio po dio), audiofx.js (obrada zvuka i muzika),
-                   cloud.js (projekti na serveru), lanes.js (redovi vremenske linije)
-  js/vendor/       mp4-muxer (MIT) i mediabunny (MPL-2.0), licence u istoj mapi
-  _headers         sigurnosna zaglavlja za stranicu (CSP i druga)
-worker/index.js    Worker: /api/health, /api/asr, /api/hf/*
-wrangler.jsonc     podešavanje za Cloudflare
-tests/             testovi
-docs/              ARHITEKTURA.md (kako radi), DIZAJN.md (pravila izgleda)
-```
+Sessions use an HttpOnly, Secure, SameSite=Lax cookie. Changes are accepted only from the same origin. Sign-in, registration and recovery attempts are rate limited.
 
-## Testovi
+## Licence and credits
 
-```
-npm test          provjere logike i Workera, bez ikakvih paketa
-npm run test:ui   provjere sučelja u pregledniku (potrebni Python, Playwright i Google Chrome)
-```
-
-Provjere logike se pokreću i na GitHubu pri svakom `push`.
-
-## Granice i napomene
-
-* Dužina: snimak do oko 3 sata, jedan klip do 30 minuta (duži klip se može izvesti, ali aplikacija prvo pita). To su procjene iz potrošnje memorije, ne mjerenja.
-
-* Aplikacija ne preuzima videe s TikToka, Instagrama ni YouTubea. Obrađuj samo snimke koje imaš pravo koristiti.
-* Za prepoznavanje se šalje samo zvuk (Cloudflare ili Groq), za prevod i ispravak samo tekst titlova. Prepoznavanje i prevod mogu griješiti, tekst uvijek provjeri prije objave.
-* Ključevi koje korisnik unese ostaju u njegovom pregledniku i ne prolaze kroz Worker. U Postavkama se može uključiti da se ne pamte trajno, nego samo dok je kartica otvorena. Gemini ključ se šalje u zaglavlju, ne u adresi.
-* Tekst koji korisnik upiše (naslovi, titlovi, imena predložaka) uvijek se prikazuje kao običan tekst. Pohranjeni projekti i predlošci se pri učitavanju provjeravaju (`scene.js`: `cleanScene`).
-* `public/_headers` postavlja strogu politiku sadržaja (CSP): stranica smije pozivati samo usluge koje koristi (Groq, Gemini, prevodioci, jsDelivr, Hugging Face, `*.workers.dev`) i izvoditi samo vlastite skripte. Ako svoj ASR ili HF Worker postaviš na drugu adresu, dodaj je u `connect-src` u tom fajlu. Ako nešto stane raditi poslije izmjene, otvori konzolu preglednika, potraži "Content-Security-Policy" i dodaj adresu koju navodi. Privremeno se politika isključuje brisanjem tog fajla.
-* Cloudflare primjenjuje `_headers` samo na statičke datoteke. Odgovori Workera (`/api/...`) dobijaju zaglavlja iz koda u `worker/index.js`.
-* Ime na adresi: adresa oblika `subtitle-studio.<ime-računa>.workers.dev` sadrži ime Cloudflare računa. Mijenja se u Cloudflareu: Workers & Pages, pa Change pored "Your subdomain" (izvor: https://developers.cloudflare.com/workers/configuration/routing/workers-dev/). Promjena važi za cijeli račun, odnosno za sve Workere. Dokumentacija ne kaže šta biva sa starom adresom, pa računaj da prestaje raditi i javi novu onima koji je imaju. Ako si u Postavkama ručno upisao adrese ASR i HF Workera, upiši nove poslije promjene. Ime vlasnika se vidi i na GitHubu (ime korisnika i ime u commitovima). Potpuno ime na adresi nestaje tek s vlastitom domenom.
-* API u Workeru prihvata samo pozive sa stranice iste adrese. To ne zaustavlja program van preglednika koji lažira zaglavlje, pa je dnevna besplatna količina zajednička i može se potrošiti.
+Fonts: SIL Open Font License 1.1 (licences in `public/legacy/fonts/licenses`). Libraries: mp4-muxer (MIT), mediabunny (MPL-2.0), React (MIT), Hono (MIT), MediaPipe Tasks Vision (Apache-2.0, loaded from jsDelivr when background removal is turned on). The legal pages (`/terms`, `/privacy`) describe how the service handles data. Have them reviewed before a public launch.

@@ -3,8 +3,8 @@ import {
   FORMATS, outputSize, canvasAspect, fitBox, defaultScene, cleanScene, withFormat, isIdentity,
   boxRect, cropRect, moveBox, resizeBox, alignBox, snapTo, newText, cleanText, textVisible, wrapLines,
   cleanColor, cleanFont, fromTemplate, toTemplate, MAX_TEXTS, MAX_TEXT_LEN,
-} from "../public/js/scene.js";
-import { captionZone, captionXRange, captionInAppZone, ZONE_W, MIN_ZONE_W } from "../public/js/render.js";
+} from "../public/legacy/js/scene.js";
+import { captionZone, captionXRange, captionInAppZone, ZONE_W, MIN_ZONE_W } from "../public/legacy/js/render.js";
 
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) <= e, `${a} is not near ${b}`);
 

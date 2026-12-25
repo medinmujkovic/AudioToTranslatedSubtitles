@@ -8,7 +8,7 @@ class Q(http.server.SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store"); super().end_headers()
 srv = socketserver.TCPServer(("127.0.0.1", 0), functools.partial(Q, directory=ROOT)); PORT = srv.server_address[1]
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-URL = f"http://127.0.0.1:{PORT}/public/index.html"
+URL = f"http://127.0.0.1:{PORT}/public/legacy/index.html"
 fails = []
 def check(n, c, x=""):
     print(("PASS " if c else "FAIL ") + n + ("" if c else " | " + str(x)[:400]))

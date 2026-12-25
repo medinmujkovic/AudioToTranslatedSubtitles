@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import * as P from "../public/js/features/projects.js";
+import * as P from "../public/legacy/js/features/projects.js";
 // keys: the file name may hold colons, the length and the clip start come back as numbers
 assert.deepEqual(P.parseKey("ss3:a:b.mp4:620:600"), { name: "a:b.mp4", full: 620, clipS: 60 });
 assert.equal(P.parseKey("ss_set3"), null); assert.equal(P.parseKey("ss3:x"), null);

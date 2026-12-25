@@ -1,4 +1,4 @@
-import worker from "../worker/index.js";
+import worker from "../worker/legacy.js";
 let fails = 0; const ok = (n, c, x) => { if (!c) { fails++; console.log("FAIL", n, x ?? ""); } };
 const SITE = "https://site.acct.workers.dev";
 const calls = []; let mode = "ok";

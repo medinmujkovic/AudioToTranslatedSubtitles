@@ -1,6 +1,6 @@
 // The project sync API with a small in-memory stand-in for D1
 import assert from "node:assert/strict";
-import { syncApi } from "../worker/index.js";
+import { syncApi } from "../worker/legacy.js";
 
 function fakeDB() {
   const rows = new Map();

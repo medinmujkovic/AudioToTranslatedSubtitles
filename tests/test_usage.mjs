@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import * as U from "../public/js/features/usage.js";
+import * as U from "../public/legacy/js/features/usage.js";
 const day1 = Date.UTC(2026, 11, 10, 12), day2 = Date.UTC(2026, 11, 11, 1);
 let u = U.addUsage(null, "cloudflare", 90, day1); u = U.addUsage(u, "cloudflare", 30, day1);
 assert.equal(u.cloudflare, 120); assert.equal(u.day, "2026-12-10");

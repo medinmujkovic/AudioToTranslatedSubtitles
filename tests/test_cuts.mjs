@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import * as X from "../public/js/features/cuts.js";
+import * as X from "../public/legacy/js/features/cuts.js";
 assert.deepEqual(X.cleanCuts([{ a: 5, b: 3 }, { a: 4, b: 6 }, { a: 9, b: 9.1 }, { a: 20, b: 30 }], 25), [{ a: 3, b: 6 }, { a: 20, b: 25 }]);
 assert.deepEqual(X.keptPieces(0, 10, [{ a: 2, b: 4 }, { a: 6, b: 7 }]), [[0, 2], [4, 6], [7, 10]]);
 assert.deepEqual(X.keptPieces(3, 10, [{ a: 2, b: 4 }]), [[4, 10]]);

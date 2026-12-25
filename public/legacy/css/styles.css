@@ -944,3 +944,5 @@ body.fs .playrow{position:fixed;left:0;right:0;bottom:0;padding:10px 18px;backgr
 .keybar{flex-wrap:nowrap;overflow:hidden;white-space:nowrap;gap:6px 12px;font-size:11px}
 .tlb.cap,.tlb.cov,.tlb.txt,.tlb.fx{height:18px}
 .tlb.cap .tlbl,.tlb.txt .tlbl,.tlb.fx .tlbl,.tlb.cov .tlbl,.tllabels .dl{line-height:18px}
+/* inside the v30 app: the new app has the brand, the language and the account, so this editor hides its own */
+body.embedded #brandHome, body.embedded #hdrLang, body.embedded #projCloud, body.embedded #home .hero { display: none !important; }

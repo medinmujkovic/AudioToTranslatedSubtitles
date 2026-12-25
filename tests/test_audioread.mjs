@@ -1,6 +1,6 @@
 // The streaming resampler: chunked input gives the same result as one piece, and the rate change keeps the signal.
 import assert from "node:assert/strict";
-import { makeResampler } from "../public/js/features/audioread.js";
+import { makeResampler } from "../public/legacy/js/features/audioread.js";
 
 function run(src, srcRate, dstRate, chunk) {
   const n = Math.floor(src.length * dstRate / srcRate), out = [new Float32Array(n)];

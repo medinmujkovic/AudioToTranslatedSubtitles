@@ -1,4 +1,5 @@
-// Subtitle Studio, the Cloudflare Worker.
+// Subtitle Studio, the handlers kept from v29 (speech recognition, model files, the old sync key API).
+// worker/index.ts imports them; see docs/ARCHITECTURE.md.
 // One Worker serves the page (the files in ./public, which Cloudflare answers before this code runs) and a small API:
 //   GET  /api/health   : {ok, hasAI}, used by the page to find out that the API is here
 //   POST /api/asr      : speech recognition with Workers AI (Whisper large v3 turbo); GET on the same path is a health check too
@@ -12,20 +13,20 @@ const MAX_CHARS = 6 * 1024 * 1024;   // about 4.5 MB of audio per request (the p
 const HF_ALLOWED = /^\/onnx-community\/whisper-(tiny|base|small)_timestamped\/resolve\/main\/[A-Za-z0-9_.\-\/]+$/;
 const LIMIT_RE = /neuron|quota|allocation|limit|429/i;
 
-const json = (obj, status = 200, headers = {}) => new Response(JSON.stringify(obj), {
+export const json = (obj, status = 200, headers = {}) => new Response(JSON.stringify(obj), {
   status,
   headers: { ...headers, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
 });
-const fail = (status, message) => json({ error: { message } }, status);
+export const fail = (status, message) => json({ error: { message } }, status);
 
 // true when the request comes from the page of this same address
-function fromThisSite(req, url) {
+export function fromThisSite(req, url) {
   const origin = req.headers.get("Origin");
   if (origin) return origin === url.origin;
   return req.headers.get("Sec-Fetch-Site") === "same-origin";
 }
 
-async function recognise(req, url, env) {
+export async function recognise(req, url, env) {
   if (!fromThisSite(req, url)) return fail(403, "This address is not allowed.");
   if (!env.AI) return fail(500, "The Workers AI binding is missing (variable name AI).");
   if (Number(req.headers.get("Content-Length") || 0) > MAX_CHARS) return fail(413, "The audio piece is too large.");
@@ -56,7 +57,7 @@ async function recognise(req, url, env) {
   }
 }
 
-async function modelFile(req, url) {
+export async function modelFile(req, url) {
   if (req.method !== "GET" && req.method !== "HEAD") return fail(405, "Method not allowed.");
   const path = url.pathname.slice("/api/hf".length);
   if (!HF_ALLOWED.test(path) || path.includes("..")) return fail(403, "Not allowed.");
@@ -120,6 +121,7 @@ export async function syncApi(req, url, env) {
   return fail(405, "Method not allowed.");
 }
 
+// v30: the routes are in worker/index.ts; this object stays for the old tests
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);

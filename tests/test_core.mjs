@@ -1,5 +1,5 @@
 import fs from "fs";
-import * as C from "../public/js/core.js";
+import * as C from "../public/legacy/js/core.js";
 const F = JSON.parse(fs.readFileSync(new URL("./fixtures.json", import.meta.url)));
 let fails = 0;
 const ok = (name, cond, extra) => { if (!cond) { fails++; console.log("FAIL", name, extra ?? ""); } };
@@ -107,7 +107,7 @@ console.log(fails ? "FAILED " + fails : "ALL PASSED", `(${F.cases.length} timing
 }
 // translation: a group that fails is tried again in later rounds, the engine that did it is named, an engine that fails rests and comes back
 {
-  const T = await import("../public/js/translate.js");
+  const T = await import("../public/legacy/js/translate.js");
   const mk = () => [{ s: 0, e: 2, src: "Dobar dan." }, { s: 2, e: 4, src: "Danas govorimo o znanju." }, { s: 4, e: 6, src: "Hvala." }];
   // 1. group 1 fails in round 0 and 1, then the backup answers in round 2 and is named
   let calls = [];

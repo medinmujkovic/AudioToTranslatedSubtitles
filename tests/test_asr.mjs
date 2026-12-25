@@ -1,5 +1,5 @@
-import * as A from "../public/js/asr.js";
-import * as C from "../public/js/core.js";
+import * as A from "../public/legacy/js/asr.js";
+import * as C from "../public/legacy/js/core.js";
 let fails = 0;
 const ok = (name, cond, extra) => { if (!cond) { fails++; console.log("FAIL", name, extra ?? ""); } };
 const now = Date.UTC(2026, 11, 3, 12, 0, 0);

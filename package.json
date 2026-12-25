@@ -1,16 +1,34 @@
 {
   "name": "subtitle-studio",
-  "version": "18.0.0",
+  "version": "31.0.0",
   "private": true,
   "type": "module",
-  "description": "Priprema kratkih videa i klipova u pregledniku: okvir 9:16, naslovi, skraćivanje, titlovi (prepoznavanje govora i prevod po želji) i izvoz u MP4.",
+  "description": "Subtitle Studio: captions, clips and video editing in the browser, with accounts, encrypted projects and a Cloudflare Worker API.",
   "scripts": {
-    "test": "node tests/test_core.mjs && node tests/test_asr.mjs && node tests/test_finder.mjs && node tests/test_worker.mjs && node tests/test_clipper.mjs && node tests/test_captions.mjs && node tests/test_scene.mjs && node tests/test_sync.mjs && node tests/test_projects.mjs && node tests/test_cuts.mjs && node tests/test_usage.mjs && node tests/test_audioread.mjs && node tests/test_audiofx.mjs && node tests/test_captions_push.mjs && node tests/test_sync_api.mjs && node tests/test_cloud.mjs",
+    "dev": "vite",
+    "dev:api": "wrangler dev",
+    "build": "vite build",
+    "typecheck": "tsc -p .",
+    "test": "vitest run && npm run test:legacy",
+    "test:legacy": "node tests/test_core.mjs && node tests/test_asr.mjs && node tests/test_finder.mjs && node tests/test_worker.mjs && node tests/test_clipper.mjs && node tests/test_captions.mjs && node tests/test_scene.mjs && node tests/test_sync.mjs && node tests/test_projects.mjs && node tests/test_cuts.mjs && node tests/test_usage.mjs && node tests/test_audioread.mjs && node tests/test_audiofx.mjs && node tests/test_captions_push.mjs && node tests/test_sync_api.mjs && node tests/test_cloud.mjs",
     "test:ui": "python3 tests/ui_test.py",
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "deploy": "vite build && wrangler deploy"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260702.1",
+    "@fontsource/plus-jakarta-sans": "^5.3.1",
+    "@types/react": "^18.3.33",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^4.7.0",
+    "typescript": "^5.9.3",
+    "vite": "^5.4.21",
+    "vitest": "^2.1.9",
     "wrangler": "^4.0.0"
+  },
+  "dependencies": {
+    "hono": "^4.13.28",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.30.6"
   }
 }
