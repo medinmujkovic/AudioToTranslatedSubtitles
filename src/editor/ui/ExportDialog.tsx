@@ -24,22 +24,28 @@ export default function ExportDialog({ open, onClose }: { open: boolean; onClose
   const caps = !!Mo.captionTrack(p)?.items.length, langs = ["src", ...p.captions.langs];
   const [video, setVideo] = useState(true), [srt, setSrt] = useState(true), [vtt, setVtt] = useState(false), [proj, setProj] = useState(false), [all, setAll] = useState(false);
   const [lsel, setLsel] = useState<string[]>(langs), [short, setShort] = useState(1080), [q, setQ] = useState<"high" | "medium" | "low">("medium");
-  const [part, setPart] = useState<"all" | "mark" | "range">(p.range ? "range" : mark ? "mark" : "all"), [outs, setOuts] = useState<Out[]>([]);
-  useEffect(() => { if (open) { setOuts([]); setPart(p.range ? "range" : mark ? "mark" : "all"); setLsel(langs); } }, [open]);
+  const clips = p.clips || [];
+  const [part, setPart] = useState<"all" | "mark" | "range" | "clips">(clips.length ? "clips" : p.range ? "range" : mark ? "mark" : "all"), [outs, setOuts] = useState<Out[]>([]);
+  useEffect(() => { if (open) { setOuts([]); setPart(clips.length ? "clips" : p.range ? "range" : mark ? "mark" : "all"); setLsel(langs); if (clips.length > 1) setAll(true); } }, [open]);
   const range: [number, number] | null = part === "mark" && mark ? mark : part === "range" && p.range ? p.range : null;
-  const len = range ? range[1] - range[0] : Mo.duration(p), sizes = [1080, 720, 480].filter(s => s <= plan.maxHeight);
+  const len = part === "clips" ? clips.reduce((n, c) => n + c.b - c.a, 0) : range ? range[1] - range[0] : Mo.duration(p), sizes = [1080, 720, 480].filter(s => s <= plan.maxHeight);
   const base = safeName(p.name), ln = (l: string) => (l === "src" ? (p.captions.lang !== "auto" ? p.captions.lang : "orig") : l);
   const [W, H] = outSize(p, Math.min(short, plan.maxHeight));
   async function go() {
     const made = await runJob(t("jobExport"), async (upd, signal) => {
       const list: Out[] = [];
-      if (video) {
-        const blob = await exportMp4(p, { short: Math.min(short, plan.maxHeight), quality: q, watermark: plan.watermark, range, cancelled: () => signal.aborted, onFrac: (f, w) => upd(w, f * 0.97) });
-        list.push({ name: base + ".mp4", blob });
-      }
-      if (caps) for (const l of lsel) {
-        if (srt) list.push({ name: `${base}.${ln(l)}.srt`, blob: new Blob([captionFile(p, l, "srt", range)], { type: "text/plain" }) });
-        if (vtt) list.push({ name: `${base}.${ln(l)}.vtt`, blob: new Blob([captionFile(p, l, "vtt", range)], { type: "text/vtt" }) });
+      // every clip is its own video (and its own caption files); otherwise one part
+      const jobs: { name: string; r: [number, number] | null }[] = part === "clips" ? clips.map((c, k) => ({ name: `${base} ${String(k + 1).padStart(2, "0")} ${safeName(c.name)}`.slice(0, 90), r: [c.a, c.b] })) : [{ name: base, r: range }];
+      for (let k = 0; k < jobs.length; k++) {
+        const jb = jobs[k], f0 = k / jobs.length, f1 = (k + 1) / jobs.length;
+        if (video) {
+          const blob = await exportMp4(p, { short: Math.min(short, plan.maxHeight), quality: q, watermark: plan.watermark, range: jb.r, cancelled: () => signal.aborted, onFrac: (f, w) => upd(jobs.length > 1 ? t("clipN", k + 1, jobs.length) : w, (f0 + (f1 - f0) * f) * 0.97) });
+          list.push({ name: jb.name + ".mp4", blob });
+        }
+        if (caps) for (const l of lsel) {
+          if (srt) list.push({ name: `${jb.name}.${ln(l)}.srt`, blob: new Blob([captionFile(p, l, "srt", jb.r)], { type: "text/plain" }) });
+          if (vtt) list.push({ name: `${jb.name}.${ln(l)}.vtt`, blob: new Blob([captionFile(p, l, "vtt", jb.r)], { type: "text/vtt" }) });
+        }
       }
       if (proj) list.push({ name: base + ".ssproj.json", blob: new Blob([JSON.stringify({ kind: "subtitle-studio-project-v2", project: p })], { type: "application/json" }) });
       upd("done", 1);
@@ -50,7 +56,7 @@ export default function ExportDialog({ open, onClose }: { open: boolean; onClose
     else { setOuts(made); if (made.length === 1) await saveFile(made[0].blob, made[0].name); }
     toast(t("exportDone"));
   }
-  const n = (video ? 1 : 0) + (caps ? lsel.length * ((srt ? 1 : 0) + (vtt ? 1 : 0)) : 0) + (proj ? 1 : 0);
+  const n = (part === "clips" ? clips.length : 1) * ((video ? 1 : 0) + (caps ? lsel.length * ((srt ? 1 : 0) + (vtt ? 1 : 0)) : 0)) + (proj ? 1 : 0);
   return (
     <Modal open={open} onClose={onClose} title={t("export")} icon="download" wide>
       <div className="exp">
@@ -66,6 +72,7 @@ export default function ExportDialog({ open, onClose }: { open: boolean; onClose
         <div className="exp-col">
           <h4>{t("whichPart")}</h4>
           <div className="radio-cards">
+            {clips.length > 0 && <label className={"rcard" + (part === "clips" ? " on" : "")}><input type="radio" checked={part === "clips"} onChange={() => setPart("clips")} /><span><b>{t("partClips", clips.length)}</b><span className="mu small">{t("partClipsD")}</span></span></label>}
             <label className={"rcard" + (part === "all" ? " on" : "")}><input type="radio" checked={part === "all"} onChange={() => setPart("all")} /><span><b>{t("partAll")}</b><span className="mu small">{tc(Mo.duration(p))}</span></span></label>
             <label className={"rcard" + (part === "mark" ? " on" : "") + (mark ? "" : " off")}><input type="radio" disabled={!mark} checked={part === "mark"} onChange={() => setPart("mark")} /><span><b>{t("partMark")}</b><span className="mu small">{mark ? tc(mark[0]) + " – " + tc(mark[1]) : t("partMarkNone")}</span></span></label>
             {p.range && <label className={"rcard" + (part === "range" ? " on" : "")}><input type="radio" checked={part === "range"} onChange={() => setPart("range")} /><span><b>{t("partRange")}</b><span className="mu small">{tc(p.range[0])} – {tc(p.range[1])}</span></span></label>}

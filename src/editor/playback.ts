@@ -8,6 +8,7 @@ import * as M from "./media";
 import { cutout } from "./bgremove";
 
 const els = new Map<string, HTMLMediaElement>();
+let drawnOnce = false;
 let canvas: HTMLCanvasElement | null = null, raf = 0, started = 0, t0 = 0, watermark = false, lastDraw = "";
 let onEnded: (() => void) | null = null;
 
@@ -18,7 +19,8 @@ function elFor(p: Project, it: Item): HTMLMediaElement | null {
     if (e) { e.pause(); e.removeAttribute("src"); e.load(); }
     e = document.createElement(m.kind === "video" ? "video" : "audio");
     (e as HTMLVideoElement).playsInline = true; e.preload = "auto"; e.crossOrigin = "anonymous"; e.src = M.urlOf(m.id); e.dataset.media = m.id;
-    e.addEventListener("seeked", () => { if (!clock.get().playing) draw(true); });
+    e.addEventListener("seeked", () => draw(true));
+    e.addEventListener("canplay", () => draw(true));
     e.addEventListener("loadeddata", () => draw(true));
     els.set(it.id, e);
   }
@@ -66,7 +68,13 @@ export function draw(force = false) {
   const { t, playing } = clock.get();
   const key = t + "|" + p.updated;
   if (!force && !playing && key === lastDraw) return;
-  lastDraw = key;
+  // while a video is still looking for its frame (after a jump), the last good picture stays on screen instead of a black one
+  const waiting = p.tracks.some(tr => tr.kind === "video" && !tr.hidden && activeAt(tr, t).some(it => {
+    const m = mediaOf(p, it.media); if (!m || m.kind !== "video") return false;
+    const e = els.get(it.id) as HTMLVideoElement | undefined; return !e || e.readyState < 2 || e.seeking;
+  }));
+  if (waiting && drawnOnce) return;
+  lastDraw = key; drawnOnce = true;
   const ctx = canvas.getContext("2d")!;
   drawProject(ctx, canvas.width, canvas.height, p, t, { frame: frame(p), cutout }, { watermark });
 }
@@ -99,7 +107,7 @@ export function seekTo(t: number) {
   clock.set({ t }); syncEls(p, t, clock.get().playing); draw(true);
 }
 export function attach(c: HTMLCanvasElement | null, wm = false) {
-  canvas = c; watermark = wm;
+  canvas = c; watermark = wm; drawnOnce = false;
   if (c) { const p = ed.get().p; if (p) { syncEls(p, clock.get().t, false); draw(true); } }
 }
 export function setWatermark(on: boolean) { watermark = on; draw(true); }

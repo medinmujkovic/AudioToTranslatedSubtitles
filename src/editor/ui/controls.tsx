@@ -38,7 +38,7 @@ export function ColorField({ label, value, onChange, swatches }: { label: string
 }
 export function Choice<T extends string>({ label, value, options, onChange }: { label?: string; value: T; options: { v: T; label: string }[]; onChange: (v: T) => void }) {
   return (
-    <label className="ctl choice">{label && <span className="ctl-l">{label}</span>}
+    <label className="ctl pickc">{label && <span className="ctl-l">{label}</span>}
       <select value={value} onChange={e => onChange(e.target.value as T)}>{options.map(o => <option key={o.v} value={o.v}>{o.label}</option>)}</select>
     </label>
   );

@@ -16,6 +16,18 @@ import Unlock from "./Unlock";
 
 type Cloud = { id: string; size: number; updated: number; key: string; name: string; at: number; thumb: string };
 
+// one project card (outside the page component, so it is not built anew, and its entrance animation not replayed, on every change)
+function Card({ name, thumb, sub, dur, children, cloud: c, to, t }: { name: string; thumb: string; sub: string; dur?: string; children: React.ReactNode; cloud?: boolean; to?: string; t: (k: string) => string }) {
+  return (
+    <div className="pcard big">
+      {to ? <Link to={to} className="thumb" style={thumb ? { backgroundImage: `url(${thumb})` } : undefined}>{dur && <i>{dur}</i>}</Link>
+        : <span className="thumb" style={thumb ? { backgroundImage: `url(${thumb})` } : undefined}>{dur && <i>{dur}</i>}{c && <em><Icon n="lock" s={12} /></em>}</span>}
+      <b title={name}>{name || t("unknown")}</b><span className="mu small">{sub}</span>
+      <div className="pacts">{children}</div>
+    </div>
+  );
+}
+
 export default function Projects() {
   const { t, lang } = usePrefs(), { me, dataKey, saveProject } = useSession(), toast = useToast(), { pick, picker } = useOpenVideo(), nav = useNavigate();
   const [mine, setMine] = useState<DB.ProjectMeta[] | null>(null), [old, setOld] = useState<LocalProject[]>(localProjects), [cloud, setCloud] = useState<Cloud[] | null>(null);
@@ -39,6 +51,7 @@ export default function Projects() {
   const shownMine = useMemo(() => (mine || []).filter(p => match(p.name)), [mine, f]);
   const shownOld = useMemo(() => old.filter(p => match(p.name)), [old, f]);
   const shownCloud = useMemo(() => (cloud || []).filter(p => match(p.name)), [cloud, f]);
+  const cloudKeys = new Set((cloud || []).map(c => c.key));
   const here = new Set([...(mine || []).map(p => "ss31:" + p.id), ...old.map(p => p.key)]);
 
   async function openCloud(p: Cloud) {
@@ -65,14 +78,6 @@ export default function Projects() {
   }
   const setAutoSync = (v: boolean) => { setAuto(v); try { localStorage.setItem("ss30_autosync", v ? "1" : "0"); } catch { /* ignore */ } };
 
-  const Card = ({ name, thumb, sub, dur, children, cloud: c, to }: { name: string; thumb: string; sub: string; dur?: string; children: React.ReactNode; cloud?: boolean; to?: string }) => (
-    <div className="pcard big rise">
-      {to ? <Link to={to} className="thumb" style={thumb ? { backgroundImage: `url(${thumb})` } : undefined}>{dur && <i>{dur}</i>}</Link>
-        : <span className="thumb" style={thumb ? { backgroundImage: `url(${thumb})` } : undefined}>{dur && <i>{dur}</i>}{c && <em><Icon n="lock" s={12} /></em>}</span>}
-      <b title={name}>{name || t("unknown")}</b><span className="mu small">{sub}</span>
-      <div className="pacts">{children}</div>
-    </div>
-  );
   return (
     <div className="projects">
       {picker}
@@ -84,12 +89,13 @@ export default function Projects() {
       </div>
 
       <section className="psec">
-        <div className="sec-h"><h2><Icon n="film" s={18} /> {t("onDevice")}</h2><span className="chip">{(mine || []).length}</span>
+        <div className="sec-h"><h2><Icon n="film" s={18} /> {t("onDevice")} <span className="chip">{(mine || []).length}</span></h2>
           {room.quota > 0 && <span className="mu small">{t("space", bytes(room.used), bytes(room.quota))}</span>}</div>
         {mine === null ? <p className="mu empty">…</p> : shownMine.length ? <div className="pgrid">{shownMine.map(p => (
-          <Card key={p.id} to={"/editor/" + p.id} name={p.name} thumb={p.thumb} sub={`${ago(p.updated, lang)} · ${p.format} · ${p.captions} ${t("captions")}`} dur={clock(p.dur)}>
+          <Card t={t} key={p.id} to={"/editor/" + p.id} name={p.name} thumb={p.thumb} sub={`${ago(p.updated, lang)} · ${p.format} · ${p.captions} ${t("captions")}`} dur={clock(p.dur)}>
             <Link className="btn sm pri" to={"/editor/" + p.id}><Icon n="play" s={14} />{t("open")}</Link>
-            {me.user && dataKey && <Btn className="sm" onClick={() => uploadMine(p.id)} title={t("toAccount")}><Icon n="cloud" s={14} /></Btn>}
+            {me.user && dataKey && (cloudKeys.has("ss31:" + p.id) ? <span className="chip ok" title={t("onAccountD")}><Icon n="check" s={12} />{t("onAccountShort")}</span>
+              : <Btn className="sm" onClick={() => uploadMine(p.id)} title={t("toAccountD")}><Icon n="cloud" s={14} />{t("toAccountShort")}</Btn>)}
             <Btn className="sm ghost bad" onClick={() => setConfirm({ text: t("delLocalQ", p.name), run: async () => { await DB.deleteProject(p.id); loadMine(); } })} title={t("del")}><Icon n="trash" s={14} /></Btn>
           </Card>
         ))}</div> : <div className="empty"><p className="mu">{t("noLocal")}</p><Btn className="pri sm" onClick={() => pick()}><Icon n="upload" s={15} />{t("newFromFiles")}</Btn></div>}
@@ -101,7 +107,7 @@ export default function Projects() {
         {!me.user ? <div className="tile cta"><span>{t("signInSync")}</span><Link to="/login" className="btn sm pri">{t("signIn")}</Link></div>
           : !dataKey ? <Unlock />
           : shownCloud.length ? <div className="pgrid">{shownCloud.map(p => (
-            <Card key={p.id} cloud name={p.name} thumb={p.thumb} sub={`${ago(p.updated, lang)} · ${bytes(p.size)}${here.has(p.key) ? "" : " · " + t("otherPc")}${p.key.startsWith("ss31:") ? "" : " · " + t("classic")}`}>
+            <Card t={t} key={p.id} cloud name={p.name} thumb={p.thumb} sub={`${ago(p.updated, lang)} · ${bytes(p.size)}${here.has(p.key) ? "" : " · " + t("otherPc")}${p.key.startsWith("ss31:") ? "" : " · " + t("classic")}`}>
               <Btn className="sm pri" onClick={() => openCloud(p).catch(e => toast(t("problem", e.message)))}><Icon n="play" s={14} />{t("open")}</Btn>
               <Btn className="sm ghost bad" onClick={() => setConfirm({ text: t("delCloudQ", p.name), run: async () => { await api("/api/projects/" + p.id, { method: "DELETE" }); loadCloud(); } })} title={t("del")}><Icon n="trash" s={14} /></Btn>
             </Card>
@@ -110,10 +116,10 @@ export default function Projects() {
 
       {old.length > 0 && (
         <section className="psec">
-          <div className="sec-h"><h2><Icon n="folder" s={18} /> {t("classicProjects")}</h2><span className="chip">{old.length}</span><Link to="/editor/classic" className="small">{t("classicEditor")} →</Link></div>
+          <div className="sec-h"><h2><Icon n="folder" s={18} /> {t("classicProjects")} <span className="chip">{old.length}</span></h2></div>
           <p className="mu small">{t("classicProjectsD")}</p>
           <div className="pgrid">{shownOld.map(p => (
-            <Card key={p.key} name={p.name} thumb={p.thumb} sub={`${ago(p.at, lang)} · ${p.n} ${t("captions")}`} dur={p.clipS != null && p.clipE != null ? clock(p.clipE - p.clipS) : clock(p.full)}>
+            <Card t={t} key={p.key} name={p.name} thumb={p.thumb} sub={`${ago(p.at, lang)} · ${p.n} ${t("captions")}`} dur={p.clipS != null && p.clipE != null ? clock(p.clipE - p.clipS) : clock(p.full)}>
               <Btn className="sm" onClick={() => setAsk({ name: p.name, key: p.key })}><Icon n="play" s={14} />{t("open")}</Btn>
               {me.user && dataKey && <Btn className="sm" onClick={() => uploadOld(p)} title={t("toAccount")}><Icon n="cloud" s={14} /></Btn>}
               <Btn className="sm ghost bad" onClick={() => setConfirm({ text: t("delLocalQ", p.name), run: () => { removeLocal(p.key); setOld(localProjects()); } })} title={t("del")}><Icon n="trash" s={14} /></Btn>

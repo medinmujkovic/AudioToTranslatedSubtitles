@@ -16,7 +16,7 @@ import { warnings } from "@engine/captions.js";
 
 const HEAD = 150, RULER = 26;
 const ROW_H: Record<TrackKind, number> = { video: 58, audio: 46, text: 34, captions: 38, fx: 28 };
-type Drag = { kind: "move" | "start" | "end"; ids: string[]; dx: number; track?: string; ok: boolean; guide?: number | null };
+type Drag = { kind: "move" | "start" | "end"; ids: string[]; dx: number; track?: string; ok: boolean; guide?: number | null; slot?: number };
 const ticksFor = (z: number) => { for (const s of [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600]) if (s * z >= 70) return s; return 1200; };
 
 export default function Timeline() {
@@ -96,8 +96,15 @@ export default function Timeline() {
         let ns = now - grabOff, guide: number | null = null;
         if (S.ed.get().snap) { const a = Mo.snap(ns, pts, tol()), b = Mo.snap(ns + it.dur, pts, tol()) - it.dur; if (a !== ns) { guide = a; ns = a; } else if (Math.abs(b - ns) > 1e-9 && Math.abs(b - ns) < tol()) { ns = b; guide = b + it.dur; } }
         const row = ids.length === 1 ? rowOf(ev.clientY) : null;
-        const okRow = row && (row.kind === tr.kind) && !row.locked ? row.id : tr.id;
-        cur = { kind: "move", ids, dx: Math.max(-it.start, ns - it.start), track: okRow, ok: true, guide };
+        const main = Mo.mainTrack(p);
+        if (tr === main && ids.length === 1) {
+          // a clip of the main track changes its place in the order; the line shows where it will go
+          const slot = Mo.mainSlot(p, now, it.id);
+          cur = { kind: "move", ids, dx: 0, track: tr.id, ok: true, guide: slot.at, slot: slot.index };
+        } else {
+          const okRow = row && (row.kind === tr.kind) && !row.locked && row !== main ? row.id : tr.id;
+          cur = { kind: "move", ids, dx: Math.max(-it.start, ns - it.start), track: okRow, ok: true, guide };
+        }
       }
       setDrag({ ...cur });
     };
@@ -105,7 +112,9 @@ export default function Timeline() {
       removeEventListener("pointermove", mv); removeEventListener("pointerup", up);
       setDrag(null);
       if (!moved) { if (!edge) PB.seekTo(at); return; }
-      if (edge) S.edit("trim", pr => Mo.trimItem(pr, it.id, edge, edge === "start" ? it.start + cur.dx : Mo.end(it) + cur.dx));
+      const onMain = tr === Mo.mainTrack(p);
+      if (edge) S.edit("trim", pr => (onMain ? Mo.trimMain : Mo.trimItem)(pr, it.id, edge, edge === "start" ? it.start + cur.dx : Mo.end(it) + cur.dx));
+      else if (onMain && cur.slot != null) { const slot = cur.slot; S.edit("move", pr => Mo.reorderMain(pr, it.id, slot)); }
       else S.edit("move", pr => {
         // several items move together by the same time; one item can also go to another track of its kind
         const order = [...ids].sort((a, b) => (cur.dx > 0 ? -1 : 1) * ((Mo.findItem(pr, a)?.item.start || 0) - (Mo.findItem(pr, b)?.item.start || 0)));
@@ -136,7 +145,7 @@ export default function Timeline() {
   async function onDrop(e: React.DragEvent, tr: Track) {
     e.preventDefault(); e.stopPropagation();
     const at = toT(e.clientX), mid = e.dataTransfer.getData("text/x-ss-media"), fx = e.dataTransfer.getData("text/x-ss-fx");
-    if (mid) { const m = p.media.find(x => x.id === mid); if (m) S.edit("addMedia", pr => { const it = Mo.addMedia(pr, m, at, { trackId: tr.id }); S.select([it.id]); }); return; }
+    if (mid) { const m = p.media.find(x => x.id === mid); if (m) S.edit("addMedia", pr => { const main = Mo.mainTrack(pr); const t2 = pr.tracks.find(x => x.id === tr.id); const it = m.kind !== "audio" && t2 && t2 !== main && t2.kind === "video" ? Mo.coverWith(pr, m, at, at + (m.kind === "image" ? Mo.IMAGE_DUR : m.dur)) : Mo.addMedia(pr, m, at, { trackId: tr.id }); S.select([it.id]); }); return; }
     if (fx) { S.edit("addFx", pr => { const it = Mo.addFx(pr, at, fx); S.select([it.id]); }); return; }
     if (e.dataTransfer.files.length) await importFiles(Array.from(e.dataTransfer.files), toast, t, at, tr.id);
   }
@@ -147,6 +156,7 @@ export default function Timeline() {
   const shown = (tr: Track, it: Item) => {
     if (!drag || !drag.ids.includes(it.id)) return { s: it.start, d: it.dur, tr: tr.id };
     if (drag.kind === "move") return { s: it.start + drag.dx, d: it.dur, tr: drag.track && drag.ids.length === 1 ? drag.track : tr.id };
+
     if (drag.kind === "start") { const s = Math.min(Mo.end(it) - Mo.MIN_ITEM, Math.max(0, it.start + drag.dx)); return { s, d: Mo.end(it) - s, tr: tr.id }; }
     return { s: it.start, d: Math.max(Mo.MIN_ITEM, Math.min(Mo.maxDur(p, it), it.dur + drag.dx)), tr: tr.id };
   };
@@ -237,7 +247,7 @@ function AddTrack({ onAdd }: { onAdd: (k: TrackKind) => void }) {
 
 function Row({ tr, p, h, width, t, isMain, children, onLane, onDrop, setTrack }: { tr: Track; p: Project; h: number; width: number; t: (k: string, ...a: any[]) => string; isMain: boolean; children: React.ReactNode; onLane: (e: React.PointerEvent) => void; onDrop: (e: React.DragEvent) => void; setTrack: (id: string, f: (tr: Track) => void, l: string) => void }) {
   const [hot, setHot] = useState(false);
-  const label = tr.kind === "captions" ? t("track_captions") : tr.name + (isMain ? " · " + t("mainTrack") : "");
+  const label = tr.kind === "captions" ? t("track_captions") : isMain ? t("mainTrackName") : tr.name;
   return (
     <>
       <div className={"tl-hd k-" + tr.kind + (tr.hidden ? " off" : "")} style={{ height: h }}>
@@ -294,17 +304,27 @@ function Block({ p, tr, it, x, w, zoom, sel, warn, dragging, onDown, onMenu }: {
 }
 
 function Menu({ x, y, id, at, onClose }: { x: number; y: number; id: string; at: number; onClose: () => void }) {
-  const t = useE();
-  useEffect(() => { const c = () => onClose(); setTimeout(() => { addEventListener("pointerdown", c, { once: true }); }); const k = (e: KeyboardEvent) => e.key === "Escape" && onClose(); addEventListener("keydown", k); return () => { removeEventListener("pointerdown", c); removeEventListener("keydown", k); }; }, [onClose]);
-  const run = (f: () => void) => (e: React.PointerEvent) => { e.stopPropagation(); f(); onClose(); };
-  const sel = S.ed.get().sel.length ? S.ed.get().sel : [id];
+  const t = useE(), toast = useToast(), file = useRef<HTMLInputElement>(null);
+  useEffect(() => { const c = (e: PointerEvent) => { if (!(e.target as HTMLElement).closest(".ctx")) onClose(); }; setTimeout(() => { addEventListener("pointerdown", c); }); const k = (e: KeyboardEvent) => e.key === "Escape" && onClose(); addEventListener("keydown", k); return () => { removeEventListener("pointerdown", c); removeEventListener("keydown", k); }; }, [onClose]);
+  const run = (f: () => void) => (e: React.MouseEvent) => { e.stopPropagation(); f(); onClose(); };
+  const v = S.ed.get(), sel = v.sel.length ? v.sel : [id], f = Mo.findItem(v.p, id), m = f && Mo.mediaOf(v.p, f.item.media);
+  const visual = !!m && m.kind !== "audio", main = !!f && f.track === Mo.mainTrack(v.p);
+  const canDetach = !!m && m.kind === "video" && m.hasAudio && !f!.item.detached;
   return (
-    <div className="ctx rise" style={{ left: Math.min(x, innerWidth - 230), top: Math.min(y, innerHeight - 250) }} onPointerDown={e => e.stopPropagation()}>
-      <button onPointerDown={run(() => S.edit("split", pr => { Mo.splitItem(pr, id, at); }))}><I n="split" s={15} />{t("splitHere")}<kbd>S</kbd></button>
-      <button onPointerDown={run(() => { PB.seekTo(at); })}><I n="play" s={15} />{t("playFromHere")}</button>
-      <button onPointerDown={run(duplicate)}><I n="dup" s={15} />{t("duplicate")}<kbd>Ctrl D</kbd></button>
-      <button onPointerDown={run(() => S.edit("delete", pr => Mo.deleteItems(pr, sel, false)))}><I n="trash" s={15} />{t("delete")}<kbd>Del</kbd></button>
-      <button onPointerDown={run(() => S.edit("delete", pr => Mo.deleteItems(pr, sel, true)))}><I n="range" s={15} />{t("deleteClose")}<kbd>Shift Del</kbd></button>
+    <div className="ctx rise" style={{ left: Math.min(x, innerWidth - 250), top: Math.min(y, innerHeight - 330) }}>
+      <input ref={file} type="file" hidden accept="image/*,video/*" onChange={async e => {
+        const fl = e.target.files && e.target.files[0]; e.target.value = ""; if (!fl || !f) return;
+        const md = await M.importFile(fl).catch(() => null); if (!md) { toast(t("cantOpen", fl.name)); return; }
+        const a = Math.max(f.item.start, Math.min(at, Mo.end(f.item) - 0.5)), b = Mo.end(f.item);
+        S.edit("cover", pr => { const it = Mo.coverWith(pr, md, a, b); S.select([it.id]); });
+        onClose();
+      }} />
+      <button onClick={run(() => S.edit("split", pr => { Mo.splitItem(pr, id, at); }))}><I n="split" s={15} />{t("splitHere")}<kbd>S</kbd></button>
+      {canDetach && <button onClick={run(() => S.edit("detach", pr => { const a = Mo.detachAudio(pr, id); if (a) S.select([a.id]); }))}><I n="audio" s={15} />{t("detachAudio")}</button>}
+      {visual && main && <button onClick={e => { e.stopPropagation(); file.current && file.current.click(); }}><I n="image" s={15} />{t("coverWith")}</button>}
+      {f && <button onClick={run(() => { S.edit("clip", pr => { Mo.addClip(pr, f.item.start, Mo.end(f.item), m ? m.name : undefined); }); S.ed.set({ panel: "clips" }); toast(t("clipAdded")); })}><I n="range" s={15} />{t("makeClip")}</button>}
+      <button onClick={run(duplicate)}><I n="dup" s={15} />{t("duplicate")}<kbd>Ctrl D</kbd></button>
+      <button className="bad" onClick={run(() => S.edit("delete", pr => Mo.deleteAny(pr, sel, false)))}><I n="trash" s={15} />{main ? t("deleteMain") : t("delete")}<kbd>Del</kbd></button>
     </div>
   );
 }

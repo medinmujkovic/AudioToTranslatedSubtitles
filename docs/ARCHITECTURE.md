@@ -93,7 +93,8 @@ When the minutes are used up, `/api/asr` answers 429 with code `daily-limit`. In
 
 | Module | Role |
 | --- | --- |
-| `types.ts`, `model.ts` | The project: media, tracks (video, audio, text, captions, fx) of items with start, length, source offset, box, effects. Pure functions for adding, splitting, trimming, moving, removing a part, snapping and captions (tested in `tests/v31`) |
+| `types.ts`, `model.ts` | The project: media, tracks (video, audio, text, captions, fx) of items with start, length, source offset, box, effects. Pure functions for adding, splitting, trimming, moving, removing a part, snapping and captions (tested in `tests/v31`). The main video track is magnetic: `deleteMain`, `trimMain`, `reorderMain` and `insertMain` keep it without gaps and move attached items with it; `detachAudio`, `coverWith` and `Project.clips` serve the menu and the clip export |
+| `ui/TextEdit.tsx`, `ui/ClipsPanel.tsx` | Edit by text (word spans from the caption word times, pause and filler removal through `removeRange`) and the list of clips for batch export |
 | `store.ts` | The state with undo and redo (edits with the same label close together become one step) and a separate clock for the playhead |
 | `db.ts`, `media.ts` | Projects and their files in IndexedDB; probing files, thumbnails, waveforms, reading sound |
 | `compose.ts` | Draws one frame of the timeline: background, video tracks bottom up, effects, titles, captions, watermark. The same for the preview and the export |

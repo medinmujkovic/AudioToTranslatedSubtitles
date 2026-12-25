@@ -6,7 +6,7 @@ import * as Mo from "../model";
 import * as S from "../store";
 import * as PB from "../playback";
 import { I } from "./icons";
-import { Choice, ColorField, Modal, Section, Slider, Toggle, useE, tc } from "./controls";
+import { Choice, ColorField, Modal, Section, Slider, useE, tc } from "./controls";
 import { FontSelect } from "./Inspector";
 import { TextPreview } from "./Library";
 import { runJob, useJob } from "../jobs";
@@ -43,12 +43,11 @@ function parseSubs(text: string) {
   return out;
 }
 
-export default function CaptionsPanel() {
+// Making the captions: spoken language, the tool that will be used, one button. Also used by the edit-by-text view.
+export function MakeCaptions() {
   const t = useE(), toast = useToast(), p = S.useEd(v => v.p), job = useJob();
-  const cap = Mo.captionTrack(p), has = !!cap && cap.items.length > 0;
-  const [lang, setLang] = useState(p.captions.lang || "auto"), [ask, setAsk] = useState(false), [trOpen, setTrOpen] = useState(false);
+  const [lang, setLang] = useState(p.captions.lang || "auto"), [ask, setAsk] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-
   async function make(engine?: EngineId) {
     setAsk(false);
     const r = await runJob(t("jobListen"), async (upd, signal) => {
@@ -56,44 +55,12 @@ export default function CaptionsPanel() {
       const audio = await timelineAudio16(upd);
       if (!audio) throw new Error(t("noSound"));
       const res = await listen(audio, lang, (w, f) => upd(w, 0.05 + f * 0.9), signal, engine);
-      const segs = wordsToCaptions(res.words, res.lang, audio, 0);
-      return { segs, lang: res.lang, engine: res.engine, notes: res.notes };
+      return { segs: wordsToCaptions(res.words, res.lang, audio, 0), lang: res.lang, engine: res.engine, notes: res.notes };
     }).catch(e => { toast(e.message === "cancelled" ? t("cancelled") : t("problem", e.message)); return null; });
     if (!r) return;
     S.edit("captions", pr => Mo.setCaptions(pr, r.segs, r.lang));
     toast(t("capsMade", r.segs.length, t("eng_" + r.engine)));
     if (r.notes.length) setTimeout(() => toast(t("engFallback", r.notes.join("; "))), 3500);
-  }
-  async function start() {
-    if (getSet().askEngine) { setAsk(true); return; }
-    make();
-  }
-  async function translate(langs: string[]) {
-    setTrOpen(false);
-    for (const tg of langs) {
-      const r = await runJob(t("jobTranslate", name(tg)), async (upd, signal) => translateCaptions(S.ed.get().p, tg, f => upd("translating", f), () => signal.aborted))
-        .catch(e => { toast(t("problem", e.message)); return null; });
-      if (!r) return;
-      S.edit("translate", pr => { Mo.setTranslation(pr, tg, r.texts); pr.captions.show = tg; });
-      if (r.empty) toast(t("trPartial", r.empty)); else toast(t("trDone", name(tg), r.used.join(", ") || "-"));
-    }
-    setSet({ lastLangs: langs });
-  }
-  async function sync() {
-    const r = await runJob(t("jobSync"), async upd => { const a = await timelineAudio16(upd); if (!a) return null; const segs = Mo.captionSegs(S.ed.get().p, "src"); return { al: alignSegs(segs, a), segs }; });
-    if (!r) { toast(t("noSound")); return; }
-    if (!r.al || !r.al.ok) { toast(t("syncNone")); return; }
-    S.edit("sync", pr => { const tr = Mo.captionTrack(pr); if (!tr) return; r.segs.forEach((g: any) => { const it = tr.items.find(i => i.id === g.id); if (it) { it.start = Math.max(0, +(+g.s).toFixed(3)); it.dur = Math.max(0.2, +(+g.e - +g.s).toFixed(3)); } }); });
-    toast(t("synced", (Math.round(+r.al.shift * 100) / 100).toString().replace(".", ",")));
-  }
-  function fixWarn() {
-    S.edit("fixWarn", pr => {
-      const tr = Mo.captionTrack(pr); if (!tr) return;
-      const segs = tr.items.map(i => ({ id: i.id, s: i.start, e: Mo.end(i), tr: Mo.captionText(pr, i) || i.src || "" }));
-      const r = Cp.autoFix(segs, Mo.duration(pr));
-      r.segs.forEach((g: any) => { const it = tr.items.find(i => i.id === g.id); if (it) { it.start = +g.s.toFixed(3); it.dur = Math.max(0.1, +(g.e - g.s).toFixed(3)); } });
-      toast(t("fixedWarn", r.total, r.left));
-    });
   }
   return (
     <div className="stack">
@@ -102,43 +69,119 @@ export default function CaptionsPanel() {
         const segs = parseSubs(await f.text()); if (!segs.length) { toast(t("subsBad")); return; }
         S.edit("captions", pr => Mo.setCaptions(pr, segs, lang === "auto" ? "en" : lang)); toast(t("subsIn", segs.length));
       }} />
-      {!has ? (
-        <div className="card-s">
-          <p>{t("capIntro")}</p>
-          <Choice label={t("spokenLang")} value={lang} onChange={setLang} options={[{ v: "auto", label: t("autoDetect") }, ...LANGS.map(l => ({ v: l[0], label: l[1] }))]} />
-          <EngineLine />
-          <button className="btn pri wide" disabled={!!job || !Mo.duration(p)} onClick={start}><I n="mic" s={16} />{t("makeCaptions")}</button>
-          <button className="btn ghost wide" onClick={() => fileRef.current && fileRef.current.click()}><I n="upload" s={15} />{t("importSubs")}</button>
-        </div>
-      ) : (
-        <>
-          <div className="langbar">
-            <span className="ctl-l">{t("showLang")}</span>
-            <div className="chips">
-              <button className={"chip" + (p.captions.show === "src" ? " acc" : "")} onClick={() => S.edit("showLang", pr => { pr.captions.show = "src"; })}>{t("spoken")}{p.captions.lang !== "auto" ? " · " + p.captions.lang.toUpperCase() : ""}</button>
-              {p.captions.langs.map(l => <button key={l} className={"chip" + (p.captions.show === l ? " acc" : "")} onClick={() => S.edit("showLang", pr => { pr.captions.show = l; })}>{l.toUpperCase()}</button>)}
-              <button className="chip add" onClick={() => setTrOpen(true)} disabled={!!job}><I n="globe" s={13} />{t("translateTo")}</button>
-            </div>
-            <p className="mu small">{t("showLangD")}</p>
-          </div>
-          <CapStyle />
-          <Section title={t("timingCheck")} icon="warn">
-            <Warn />
-            <div className="explain"><button className="btn sm" onClick={fixWarn}><I n="check" s={14} />{t("fixWarn")}</button><span className="mu small">{t("fixWarnD")}</span></div>
-            <div className="explain"><button className="btn sm" onClick={sync} disabled={!!job}><I n="sync" s={14} />{t("syncSound")}</button><span className="mu small">{t("syncSoundD")}</span></div>
-            <div className="explain"><button className="btn sm" onClick={() => S.edit("shift", pr => Mo.shiftCaptions(pr, -0.1))}>−0,1 s</button><button className="btn sm" onClick={() => S.edit("shift", pr => Mo.shiftCaptions(pr, 0.1))}>+0,1 s</button><span className="mu small">{t("shiftAllD")}</span></div>
-          </Section>
-          <FindReplace />
-          <CapList />
-          <div className="row">
-            <button className="btn sm ghost" onClick={start} disabled={!!job}><I n="mic" s={14} />{t("listenAgain")}</button>
-            <button className="btn sm ghost" onClick={() => S.edit("addCaption", pr => { const it = Mo.addCaption(pr, S.clock.get().t); S.select([it.id]); })}><I n="plus" s={14} />{t("addCaption")}</button>
-            <button className="btn sm ghost" onClick={() => fileRef.current && fileRef.current.click()}><I n="upload" s={14} />{t("importSubs")}</button>
-          </div>
-        </>
-      )}
+      <Choice label={t("spokenLang")} value={lang} onChange={setLang} options={[{ v: "auto", label: t("autoDetect") }, ...LANGS.map(l => ({ v: l[0], label: l[1] }))]} />
+      <EngineLine />
+      <button className="btn pri wide" disabled={!!job || !Mo.duration(p)} onClick={() => (getSet().askEngine ? setAsk(true) : make())}><I n="mic" s={16} />{t("makeCaptions")}</button>
+      <button className="btn ghost wide" onClick={() => fileRef.current && fileRef.current.click()}><I n="upload" s={15} />{t("importSubs")}</button>
       <EngineAsk open={ask} onClose={() => setAsk(false)} onGo={make} />
-      <TranslateAsk open={trOpen} onClose={() => setTrOpen(false)} onGo={translate} have={p.captions.langs} src={p.captions.lang} />
+    </div>
+  );
+}
+
+export default function CaptionsPanel() {
+  const t = useE(), toast = useToast(), p = S.useEd(v => v.p), job = useJob();
+  const cap = Mo.captionTrack(p), has = !!cap && cap.items.length > 0;
+  const [tg, setTg] = useState(() => getSet().lastLangs[0] || "en"), [more, setMore] = useState(false), [redo, setRedo] = useState(false);
+  async function translate() {
+    const r = await runJob(t("jobTranslate", name(tg)), async (upd, signal) => translateCaptions(S.ed.get().p, tg, f => upd("translating", f), () => signal.aborted))
+      .catch(e => { toast(t("problem", e.message)); return null; });
+    if (!r) return;
+    S.edit("translate", pr => { Mo.setTranslation(pr, tg, r.texts); pr.captions.show = tg; });
+    setSet({ lastLangs: [tg, ...getSet().lastLangs.filter(x => x !== tg)].slice(0, 5) });
+    if (r.empty) toast(t("trPartial", r.empty)); else toast(t("trDone", name(tg), r.used.join(", ") || "-"));
+  }
+  // one button for the timing: first the edges move to the voice, then too short or overlapping captions are fixed
+  async function fixTiming() {
+    const r = await runJob(t("jobSync"), async upd => { const a = await timelineAudio16(upd); const segs = Mo.captionSegs(S.ed.get().p, "src"); return { al: a ? alignSegs(segs, a) : null, segs }; });
+    S.edit("fixWarn", pr => {
+      const tr = Mo.captionTrack(pr); if (!tr) return;
+      if (r && r.al && r.al.ok) r.segs.forEach((g: any) => { const it = tr.items.find(i => i.id === g.id); if (it) { it.start = Math.max(0, +(+g.s).toFixed(3)); it.dur = Math.max(0.2, +(+g.e - +g.s).toFixed(3)); } });
+      const segs = tr.items.map(i => ({ id: i.id, s: i.start, e: Mo.end(i), tr: Mo.captionText(pr, i) || i.src || "" }));
+      const fx = Cp.autoFix(segs, Mo.duration(pr));
+      fx.segs.forEach((g: any) => { const it = tr.items.find(i => i.id === g.id); if (it) { it.start = +g.s.toFixed(3); it.dur = Math.max(0.1, +(g.e - g.s).toFixed(3)); } });
+      toast(t("timingFixed", fx.left));
+    });
+  }
+  if (!has) return <div className="stack"><p className="mu">{t("capIntro")}</p><MakeCaptions /></div>;
+  const show = p.captions.show;
+  return (
+    <div className="stack">
+      <div className="cap-step"><span className="num">1</span><b>{t("stepText")}</b><span className="mu small">{t("stepTextD")}</span></div>
+      <CapList />
+      <div className="row"><button className="btn sm ghost" onClick={() => S.edit("addCaption", pr => { const it = Mo.addCaption(pr, S.clock.get().t); S.select([it.id]); })}><I n="plus" s={14} />{t("addCaption")}</button>
+        <button className="btn sm ghost" onClick={() => setRedo(!redo)}><I n="mic" s={14} />{t("listenAgain")}</button></div>
+      {redo && <div className="card-s"><MakeCaptions /></div>}
+
+      <div className="cap-step"><span className="num">2</span><b>{t("stepTr")}</b></div>
+      <div className="row">
+        <select className="input" value={tg} onChange={e => setTg(e.target.value)} aria-label={t("translateTo")}>{LANGS.filter(l => l[0] !== p.captions.lang).map(l => <option key={l[0]} value={l[0]}>{l[1]}{p.captions.langs.includes(l[0]) ? " ✓" : ""}</option>)}</select>
+        <button className="btn pri" disabled={!!job} onClick={translate}><I n="globe" s={15} />{t("translate")}</button>
+      </div>
+      <label className="ctl pickc"><span className="ctl-l">{t("inVideo")}</span>
+        <select value={show} onChange={e => S.edit("showLang", pr => { pr.captions.show = e.target.value; })}>
+          <option value="src">{t("spoken")}{p.captions.lang !== "auto" ? " (" + name(p.captions.lang) + ")" : ""}</option>
+          {p.captions.langs.map(l => <option key={l} value={l}>{name(l)}</option>)}
+        </select></label>
+
+      <div className="cap-step"><span className="num">3</span><b>{t("stepLook")}</b></div>
+      <div className="tiles" style={{ gridTemplateColumns: "repeat(2,minmax(0,1fr))" }}>{PRESET_NAMES.map(k => {
+        const st = p.captions.style, pr = { ...st, ...Mo.CAPTION_PRESETS[k] }, on = st.font === pr.font && st.anim === pr.anim && st.textColor === Mo.CAPTION_PRESETS[k].textColor;
+        return <button key={k} className={"tile-p" + (on ? " on" : "")} onClick={() => S.edit("capStyle", x => { x.captions.style = { ...x.captions.style, ...Mo.CAPTION_PRESETS[k] }; })}>
+          <TextPreview layer={{ kind: "text", text: t("capSample"), x: 0.5, y: 0.55, size: 15, font: pr.font, color: pr.anim === "karaoke" || pr.anim === "words" ? pr.hlColor : pr.textColor, outline: pr.outline * 0.6, outlineColor: pr.outlineColor, box: pr.box, boxColor: pr.boxColor, boxOpacity: pr.boxOpacity }} />
+          <span>{t("cp_" + k)}</span></button>;
+      })}</div>
+      <button className="btn sm ghost" onClick={() => setMore(!more)}><I n="sliders" s={14} />{more ? t("lessOptions") : t("moreOptions")}</button>
+      {more && <CapStyleMore />}
+
+      <div className="cap-step"><span className="num">4</span><b>{t("stepCheck")}</b></div>
+      <Warn />
+      <button className="btn wide" disabled={!!job} onClick={fixTiming}><I n="sync" s={15} />{t("fixTiming")}</button>
+      <p className="mu small">{t("fixTimingD")}</p>
+      <FindReplace />
+    </div>
+  );
+}
+
+const PRESET_NAMES = ["classic", "bold", "blackbox", "whitebox", "shadow", "karaoke", "words", "boxhl"];
+function CapStyleMore() {
+  const t = useE(), st = S.useEd(v => v.p.captions.style);
+  const upd = (s: Partial<CaptionStyle>) => S.edit("capStyle", pr => { pr.captions.style = { ...pr.captions.style, ...s }; });
+  return (
+    <div className="stack">
+      <FontSelect label={t("font")} value={st.font} onChange={v => upd({ font: v })} />
+      <Slider label={t("size")} value={st.size} min={1.2} max={14} step={0.1} onChange={v => upd({ size: v })} />
+      <ColorField label={t("textColor")} value={st.textColor} onChange={v => upd({ textColor: v })} swatches={SW} />
+      {["karaoke", "words", "boxhl"].includes(st.anim) && <ColorField label={t("hlColor")} value={st.hlColor} onChange={v => upd({ hlColor: v })} swatches={SW} />}
+      <Slider label={t("outline")} value={st.outline} min={0} max={10} step={0.5} onChange={v => upd({ outline: v })} />
+      <Choice label={t("animation")} value={st.anim} onChange={v => upd({ anim: v })} options={ANIMS.map(a => ({ v: a, label: t("ca_" + a) }))} />
+      <Slider label={t("fromBottom")} value={st.bottom} min={2} max={90} step={0.5} unit=" %" onChange={v => upd({ bottom: v, yFree: true })} />
+      <Slider label={t("charsLine")} value={st.chars} min={10} max={60} step={1} onChange={v => upd({ chars: v })} />
+      <p className="mu small">{t("capDragHint")}</p>
+    </div>
+  );
+}
+function Warn() {
+  const t = useE(), p = S.useEd(v => v.p);
+  const n = useMemo(() => { const tr = Mo.captionTrack(p); if (!tr) return 0; return (Cp.warnings(tr.items.map(i => ({ s: i.start, e: Mo.end(i), tr: Mo.captionText(p, i) || i.src || "" }))) as string[][]).filter(w => w.some(x => x !== "empty")).length; }, [p]);
+  return <p className={"warnline" + (n ? " bad" : " ok")}><I n={n ? "warn" : "check"} s={14} />{n ? t("nWarn", n) : t("noWarn")}</p>;
+}
+// One row per caption: time, the spoken text and, when a translation is shown, the translation next to it
+function CapList() {
+  const t = useE(), p = S.useEd(v => v.p), sel = S.useEd(v => v.sel), now = S.useClock(c => Math.floor(c.t * 4) / 4), show = p.captions.show;
+  const tr = Mo.captionTrack(p), items = tr ? tr.items : [], two = show !== "src";
+  const cur = items.findIndex(i => now >= i.start && now < Mo.end(i));
+  const setText = (id: string, field: string, v: string) => S.edit("capText", pr => { const x = Mo.findItem(pr, id); if (!x) return; if (field === "src") x.item.src = v; else x.item.trs = { ...(x.item.trs || {}), [field]: v }; });
+  return (
+    <div className={"caplist" + (two ? " two" : "")}>
+      {two && <div className="cap-head mu small"><span /><span>{t("spoken")}</span><span>{name(show)}</span><span /></div>}
+      {items.map((i, k) => (
+        <div key={i.id} className={"cap-row" + (sel.includes(i.id) ? " sel" : "") + (k === cur ? " now" : "")}>
+          <button className="cap-t" onClick={() => { S.select([i.id]); PB.seekTo(i.start + 0.01); }} title={t("goStart")}>{tc(i.start, 1)}</button>
+          <textarea rows={1} value={i.src || ""} onFocus={() => { S.select([i.id]); if (!S.clock.get().playing) PB.seekTo(i.start + 0.01); }} onChange={e => setText(i.id, "src", e.target.value)} onKeyDown={e => e.stopPropagation()} />
+          {two && <textarea rows={1} value={(i.trs && i.trs[show]) || ""} placeholder="…" onFocus={() => S.select([i.id])} onChange={e => setText(i.id, show, e.target.value)} onKeyDown={e => e.stopPropagation()} />}
+          <button className="ib xs" title={t("delete")} onClick={() => S.edit("delete", pr => Mo.deleteAny(pr, [i.id]))}><I n="x" s={12} /></button>
+        </div>
+      ))}
     </div>
   );
 }
@@ -172,55 +215,6 @@ function EngineAsk({ open, onClose, onGo }: { open: boolean; onClose: () => void
     </Modal>
   );
 }
-function TranslateAsk({ open, onClose, onGo, have, src }: { open: boolean; onClose: () => void; onGo: (l: string[]) => void; have: string[]; src: string }) {
-  const t = useE(), [sel, setSel] = useState<string[]>(() => getSet().lastLangs.filter(l => !have.includes(l) && l !== src)), [q, setQ] = useState("");
-  const list = LANGS.filter(l => l[0] !== src && (!q || (l[1] + l[2]).toLowerCase().includes(q.toLowerCase())));
-  const s = getSet();
-  return (
-    <Modal open={open} onClose={onClose} title={t("translateTo")} icon="globe" wide>
-      <p className="mu small">{s.gkey ? t("trEngGemini") : t("trEngFree")}</p>
-      <input className="input" placeholder={t("search")} value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.stopPropagation()} />
-      <div className="lang-grid">{list.map(l => (
-        <label key={l[0]} className={"lchip" + (sel.includes(l[0]) ? " on" : "") + (have.includes(l[0]) ? " have" : "")}>
-          <input type="checkbox" checked={sel.includes(l[0])} onChange={e => setSel(e.target.checked ? [...sel, l[0]] : sel.filter(x => x !== l[0]))} />{l[1]}{have.includes(l[0]) && <I n="check" s={12} />}
-        </label>
-      ))}</div>
-      <div className="dlg-a"><span className="mu small">{t("nChosen", sel.length)}</span><span className="grow" /><button className="btn ghost" onClick={onClose}>{t("cancel")}</button><button className="btn pri" disabled={!sel.length} onClick={() => onGo(sel)}><I n="globe" s={15} />{t("translate")}</button></div>
-    </Modal>
-  );
-}
-
-const PRESET_NAMES = ["classic", "bold", "blackbox", "whitebox", "shadow", "karaoke", "words", "boxhl"];
-function CapStyle() {
-  const t = useE(), st = S.useEd(v => v.p.captions.style);
-  const upd = (s: Partial<CaptionStyle>) => S.edit("capStyle", pr => { pr.captions.style = { ...pr.captions.style, ...s }; });
-  return (
-    <Section title={t("capLook")} icon="brand" right={<span className="mu small scope">{t("allCaptions")}</span>}>
-      <div className="tiles" style={{ gridTemplateColumns: "repeat(2,minmax(0,1fr))" }}>{PRESET_NAMES.map(k => {
-        const pr = { ...st, ...Mo.CAPTION_PRESETS[k] };
-        return <button key={k} className={"tile-p" + (st.font === pr.font && st.anim === pr.anim && st.textColor === Mo.CAPTION_PRESETS[k].textColor ? " on" : "")} onClick={() => upd(Mo.CAPTION_PRESETS[k])}>
-          <TextPreview layer={{ kind: "text", text: t("capSample"), x: 0.5, y: 0.62, size: pr.size * 2.4, font: pr.font, color: pr.anim === "karaoke" || pr.anim === "words" ? pr.hlColor : pr.textColor, outline: pr.outline * 0.6, outlineColor: pr.outlineColor, box: pr.box, boxColor: pr.boxColor, boxOpacity: pr.boxOpacity }} w={140} h={78} />
-          <span>{t("cp_" + k)}</span></button>;
-      })}</div>
-      <FontSelect label={t("font")} value={st.font} onChange={v => upd({ font: v })} />
-      <Slider label={t("size")} value={st.size} min={1.2} max={14} step={0.1} onChange={v => upd({ size: v })} />
-      <ColorField label={t("textColor")} value={st.textColor} onChange={v => upd({ textColor: v })} swatches={SW} />
-      {["karaoke", "words", "boxhl"].includes(st.anim) && <ColorField label={t("hlColor")} value={st.hlColor} onChange={v => upd({ hlColor: v })} swatches={SW} />}
-      <Slider label={t("outline")} value={st.outline} min={0} max={10} step={0.5} onChange={v => upd({ outline: v })} />
-      <Toggle label={t("boxBehind")} checked={st.box} onChange={v => upd({ box: v })} />
-      {st.box && <ColorField label={t("boxColor")} value={st.boxColor} onChange={v => upd({ boxColor: v })} swatches={SW} />}
-      <Choice label={t("animation")} value={st.anim} onChange={v => upd({ anim: v })} options={ANIMS.map(a => ({ v: a, label: t("ca_" + a) }))} />
-      <Slider label={t("fromBottom")} value={st.bottom} min={2} max={90} step={0.5} unit=" %" onChange={v => upd({ bottom: v, yFree: true })} hint={t("capDragHint")} />
-      <Slider label={t("charsLine")} value={st.chars} min={10} max={60} step={1} onChange={v => upd({ chars: v })} />
-      <p className="mu small">{t("capDragHint")}</p>
-    </Section>
-  );
-}
-function Warn() {
-  const t = useE(), p = S.useEd(v => v.p);
-  const n = useMemo(() => { const tr = Mo.captionTrack(p); if (!tr) return 0; return (Cp.warnings(tr.items.map(i => ({ s: i.start, e: Mo.end(i), tr: Mo.captionText(p, i) || i.src || "" }))) as string[][]).filter(w => w.some(x => x !== "empty")).length; }, [p]);
-  return <p className={"warnline" + (n ? " bad" : " ok")}><I n={n ? "warn" : "check"} s={14} />{n ? t("nWarn", n) : t("noWarn")}</p>;
-}
 function FindReplace() {
   const t = useE(), [q, setQ] = useState(""), [r, setR] = useState(""), p = S.useEd(v => v.p), field = p.captions.show;
   const cnt = useMemo(() => { if (!q) return 0; const tr = Mo.captionTrack(p); if (!tr) return 0; return Cp.countMatches(tr.items.map(i => ({ tr: Mo.captionText(p, i, field) })), q, ["tr"]); }, [q, p, field]);
@@ -234,25 +228,6 @@ function FindReplace() {
         Cp.replaceAll(segs, q, r, ["tr"]);
         tr.items.forEach((i, k) => { if (field === "src") i.src = segs[k].tr; else i.trs = { ...(i.trs || {}), [field]: segs[k].tr }; });
       })}>{t("replaceAll")}</button></div>
-    </Section>
-  );
-}
-function CapList() {
-  const t = useE(), p = S.useEd(v => v.p), sel = S.useEd(v => v.sel), now = S.useClock(c => Math.floor(c.t * 4) / 4), field = p.captions.show;
-  const tr = Mo.captionTrack(p), items = tr ? tr.items : [];
-  const box = useRef<HTMLDivElement>(null);
-  const cur = items.findIndex(i => now >= i.start && now < Mo.end(i));
-  useEffect(() => { const el = box.current && box.current.querySelector(".cap-row.now"); if (el && S.clock.get().playing) el.scrollIntoView({ block: "nearest" }); }, [cur]);
-  return (
-    <Section title={t("capList", items.length)} icon="cc">
-      <div className="caplist" ref={box}>
-        {items.map((i, k) => (
-          <div key={i.id} className={"cap-row" + (sel.includes(i.id) ? " sel" : "") + (k === cur ? " now" : "")} onClick={() => { S.select([i.id]); PB.seekTo(i.start + 0.01); }}>
-            <span className="cap-t mu small">{tc(i.start, 1)}</span>
-            <textarea rows={1} value={Mo.captionText(p, i, field)} placeholder={field === "src" ? "" : i.src} onChange={e => S.edit("capText", pr => { const x = Mo.findItem(pr, i.id); if (!x) return; if (field === "src") x.item.src = e.target.value; else x.item.trs = { ...(x.item.trs || {}), [field]: e.target.value }; })} onKeyDown={e => e.stopPropagation()} />
-          </div>
-        ))}
-      </div>
     </Section>
   );
 }

@@ -13,7 +13,9 @@ Captions, short clips and video editing in the browser. Speech recognition, tran
 
 | Area | What it does |
 | --- | --- |
-| Speech to captions | Whisper through Workers AI, Groq or in the browser (Transformers.js); word timing; Bosnian, Croatian, Serbian, English and more |
+| Speech to captions | Whisper through Workers AI, Groq or in the browser (Transformers.js); word timing; almost 100 languages |
+| Two ways to edit | A timeline with a magnetic main track (deleting or trimming closes the gap, captions and titles move with it), or cutting by text: delete words, pauses or fillers in the transcript and that part of the video goes |
+| Clips | Mark parts (by hand, from the text or from Best parts), then export every clip with its captions in one step |
 | Translation | The best available engine: Gemini with the user's key, otherwise Google, then MyMemory |
 | Clips | Finds the best parts of long recordings (pauses, sentence borders, optional AI scoring) |
 | Editor | Multi-track timeline (video, pictures, sound, titles, captions, effects): drag and drop, move between tracks, trim, split, remove a part, snapping, zoom to fit, undo and redo |

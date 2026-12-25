@@ -173,3 +173,9 @@
   .hdr{gap:8px;padding:0 10px}.brand span{display:none}.usage{display:none}
   .main>.page{padding:18px 14px 30px}.choices,.plist{grid-template-columns:1fr}.looks{grid-template-columns:1fr}.legal{padding:24px 18px}
 }
+/* 3.1.1: no text outside its button, no gap on the home page, no replayed entrance on every click */
+.btn{white-space:nowrap;flex-shrink:0}
+.danger{flex-wrap:wrap}.danger>div{flex:1 1 220px;min-width:0}
+.side>.usecard{flex:1}
+.pcard .thumb{background-size:cover;background-position:center;image-rendering:auto}
+.chip.ok{background:color-mix(in srgb,var(--ok) 16%,transparent);border-color:transparent;color:var(--tx);height:30px}

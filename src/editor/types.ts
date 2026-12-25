@@ -34,7 +34,10 @@ export type Item = {
   src?: string; trs?: Record<string, string>; w?: [number, number][]; own?: Partial<CaptionStyle>;
   // an effect over the picture for a time range
   fx?: string; amount?: number;
+  // the sound of a video taken out to its own item on a sound track (link: the id of the video item)
+  link?: string; detached?: boolean;
 };
+export type Clip = { id: string; name: string; a: number; b: number };
 
 export type Track = { id: string; kind: TrackKind; name: string; items: Item[]; hidden?: boolean; muted?: boolean; locked?: boolean };
 
@@ -53,5 +56,6 @@ export type Project = {
   media: Media[]; tracks: Track[];
   captions: { style: CaptionStyle; lang: string; show: string; langs: string[] };   // show: "src" or a language code
   range?: [number, number] | null;                         // the part to export (null: everything)
-  thumb?: string; template?: string; brand?: boolean;
+  clips?: Clip[];                                          // named parts to export as separate videos
+  thumb?: string; thumbS?: string; template?: string; brand?: boolean;
 };

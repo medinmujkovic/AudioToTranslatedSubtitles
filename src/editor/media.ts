@@ -32,10 +32,10 @@ async function hasSound(blob: Blob) {
 }
 // a small picture of a video or an image, for the library and the timeline
 function thumbFrom(src: CanvasImageSource, w: number, h: number) {
-  const k = 192 / Math.max(w, h, 1), c = document.createElement("canvas");
+  const k = 360 / Math.max(w, h, 1), c = document.createElement("canvas");
   c.width = Math.max(2, Math.round(w * k)); c.height = Math.max(2, Math.round(h * k));
   c.getContext("2d")!.drawImage(src, 0, 0, c.width, c.height);
-  try { return c.toDataURL("image/jpeg", 0.72); } catch { return ""; }
+  try { return c.toDataURL("image/jpeg", 0.8); } catch { return ""; }
 }
 
 export async function importFile(file: File): Promise<Media> {

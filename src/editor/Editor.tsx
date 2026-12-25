@@ -20,6 +20,7 @@ import ExportDialog from "./ui/ExportDialog";
 import SettingsDialog from "./ui/SettingsDialog";
 import HelpDialog from "./ui/HelpDialog";
 import Start from "./ui/Start";
+import TextEdit from "./ui/TextEdit";
 import { useSession } from "../lib/session";
 import { useToast } from "../components/ui";
 import "./editor.css";
@@ -52,6 +53,10 @@ export default function Editor() {
   const [dlg, setDlg] = useState<"" | "export" | "settings" | "help">("");
   const p = S.useEd(v => v.p), canUndo = S.useEd(v => v.canUndo), canRedo = S.useEd(v => v.canRedo), job = useJob();
   const relinkInput = useRef<HTMLInputElement>(null), relinkId = useRef("");
+  // two ways of working on the same project: the timeline (like CapCut) or the text of the speech (like Descript)
+  const [mode, setModeS] = useState<"timeline" | "text">(() => (localStorage.getItem("ss31_edmode") === "text" ? "text" : "timeline"));
+  const setMode = (m: "timeline" | "text") => { setModeS(m); try { localStorage.setItem("ss31_edmode", m); } catch { /* fine */ } };
+  useEffect(() => { const o = () => setDlg("export"); addEventListener("ss-export", o); return () => removeEventListener("ss-export", o); }, []);
 
   // open the project (or make a new one from files chosen on the home page)
   useEffect(() => {
@@ -89,7 +94,11 @@ export default function Editor() {
       clearTimeout(saveTimer);
       saveTimer = window.setTimeout(async () => {
         const cur = S.ed.get().p; if (!cur || cur.id !== pr.id) return;
-        if (Date.now() - thumbAt > 8000) { thumbAt = Date.now(); const c = document.querySelector<HTMLCanvasElement>(".pv-canvas"); if (c) { try { const k = 200 / Math.max(c.width, c.height), x = document.createElement("canvas"); x.width = Math.round(c.width * k); x.height = Math.round(c.height * k); x.getContext("2d")!.drawImage(c, 0, 0, x.width, x.height); cur.thumb = x.toDataURL("image/jpeg", 0.7); } catch { /* fine */ } } }
+        // the project's picture for the Projects page: sharp (480 px), and a small one (160 px) that goes encrypted to the account
+        if (Date.now() - thumbAt > 8000) { thumbAt = Date.now(); const c = document.querySelector<HTMLCanvasElement>(".pv-canvas"); if (c && c.width > 20) { try {
+          const shot = (side: number, q: number) => { const k = Math.min(1, side / Math.max(c.width, c.height)), x = document.createElement("canvas"); x.width = Math.round(c.width * k); x.height = Math.round(c.height * k); const g = x.getContext("2d")!; g.imageSmoothingQuality = "high"; g.drawImage(c, 0, 0, x.width, x.height); return x.toDataURL("image/jpeg", q); };
+          cur.thumb = shot(480, 0.82); cur.thumbS = shot(160, 0.7);
+        } catch { /* fine */ } } }
         await DB.saveProject(cur).catch(() => toast(t("saveFail")));
         S.ed.set({ saved: Date.now() });
         cloudSave(cur);
@@ -116,7 +125,7 @@ export default function Editor() {
       else if (mod && key === "z" && !e.shiftKey) { done(); const l = S.undo(); if (l) toast(t("undone", t("ed_" + l))); }
       else if (mod && (key === "y" || (key === "z" && e.shiftKey))) { done(); const l = S.redo(); if (l) toast(t("redone", t("ed_" + l))); }
       else if (key === "s" && !mod) { done(); splitNow(); }
-      else if ((key === "delete" || key === "backspace") && v.sel.length) { done(); S.edit("delete", pr => Mo.deleteItems(pr, v.sel, e.shiftKey)); }
+      else if ((key === "delete" || key === "backspace") && v.sel.length) { done(); S.edit("delete", pr => Mo.deleteAny(pr, v.sel, e.shiftKey)); }
       else if (key === "arrowleft") { done(); PB.seekTo(now - (e.shiftKey ? 1 : 1 / Mo.FPS)); }
       else if (key === "arrowright") { done(); PB.seekTo(now + (e.shiftKey ? 1 : 1 / Mo.FPS)); }
       else if (key === "home") { done(); PB.seekTo(0); }
@@ -161,6 +170,11 @@ export default function Editor() {
         <IconBtn n="redo" title={t("redo") + " (Ctrl+Y)"} onClick={() => S.redo()} disabled={!canRedo} />
         <span className="ed-sep" />
         <FormatPick />
+        <span className="ed-sep" />
+        <div className="fmt mode" role="radiogroup" aria-label={t("editMode")}>
+          <button role="radio" aria-checked={mode === "timeline"} className={mode === "timeline" ? "on" : ""} onClick={() => setMode("timeline")} title={t("modeTimelineD")}><I n="layers" s={14} />{t("modeTimeline")}</button>
+          <button role="radio" aria-checked={mode === "text"} className={mode === "text" ? "on" : ""} onClick={() => setMode("text")} title={t("modeTextD")}><I n="text" s={14} />{t("modeText")}</button>
+        </div>
         <span className="grow" />
         {job && <JobBar />}
         <IconBtn n="help" title={t("help") + " (?)"} onClick={() => setDlg("help")} />
@@ -173,11 +187,18 @@ export default function Editor() {
           <button className="ib" onClick={() => setMissing([])} aria-label={t("close")}><I n="x" s={15} /></button>
         </div>
       )}
-      <div className="ed-main">
-        <Library />
-        <Preview />
-        <Inspector />
-      </div>
+      {mode === "timeline" ? (
+        <div className="ed-main">
+          <Library />
+          <Preview />
+          <Inspector />
+        </div>
+      ) : (
+        <div className="ed-main text-mode">
+          <TextEdit />
+          <Preview />
+        </div>
+      )}
       <Timeline />
       <ExportDialog open={dlg === "export"} onClose={() => setDlg("")} />
       <SettingsDialog open={dlg === "settings"} onClose={() => setDlg("")} />

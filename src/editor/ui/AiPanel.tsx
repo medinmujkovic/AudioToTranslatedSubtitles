@@ -4,7 +4,6 @@ import { useState } from "react";
 import * as Mo from "../model";
 import * as S from "../store";
 import * as PB from "../playback";
-import * as DB from "../db";
 import { I } from "./icons";
 import { Section, Slider, useE, tc } from "./controls";
 import { runJob, useJob } from "../jobs";
@@ -12,10 +11,9 @@ import { findParts, rateParts, writeMeta, fixCaptions, findSilences, type Part, 
 import { getSet } from "../speech";
 import { timelineAudio16 } from "./CaptionsPanel";
 import { useToast } from "../../components/ui";
-import { useNavigate } from "react-router-dom";
 
 export default function AiPanel() {
-  const t = useE(), toast = useToast(), p = S.useEd(v => v.p), job = useJob(), nav = useNavigate();
+  const t = useE(), toast = useToast(), p = S.useEd(v => v.p), job = useJob();
   const [parts, setParts] = useState<Part[] | null>(null), [len, setLen] = useState(60), [meta, setMeta] = useState<(Meta & { by: string }) | null>(null);
   const hasCaps = !!Mo.captionTrack(p)?.items.length, s = getSet(), aiOn = !!(s.groqKey || s.gkey || s.aiServer);
 
@@ -28,15 +26,6 @@ export default function AiPanel() {
       return list;
     }).catch(e => { toast(t("problem", e.message)); return null; });
     if (r) { setParts(r); if (!r.length) toast(t("noParts")); }
-  }
-  // a part becomes its own project: the same files, cut to that time, with its captions
-  async function asProject(x: Part, k: number) {
-    const src = S.ed.get().p, np = structuredClone(src);
-    np.id = Mo.uid("p"); np.name = (x.title || src.name + " · " + t("part") + " " + (k + 1)).slice(0, 120); np.created = np.updated = Date.now(); np.range = null; np.thumb = "";
-    Mo.removeRange(np, x.e, Mo.duration(np) + 1); Mo.removeRange(np, 0, x.s);
-    await DB.saveProject(np);
-    toast(t("partMade", np.name), );
-    nav("/editor/" + np.id);
   }
   async function writePost() {
     const r = await runJob(t("jobMeta"), async () => writeMeta(S.ed.get().p, document.documentElement.lang)).catch(e => { toast(t("problem", e.message === "no-captions" ? t("needCaptions") : e.message)); return null; });
@@ -68,6 +57,7 @@ export default function AiPanel() {
         <Slider label={t("partLen")} value={len} min={15} max={180} step={5} unit=" s" onChange={setLen} />
         <button className="btn pri wide" disabled={!!job || !Mo.duration(p)} onClick={find}><I n="star" s={15} />{t("findParts")}</button>
         {!hasCaps && <p className="mu small">{t("partsNoCaps")}</p>}
+        {parts && parts.length > 1 && <button className="btn sm" onClick={() => { S.edit("clip", pr => { parts.forEach((x, k) => Mo.addClip(pr, x.s, x.e, x.title || t("part") + " " + (k + 1))); }); S.ed.set({ panel: "clips" }); }}><I n="plus" s={13} />{t("allToClips", parts.length)}</button>}
         {parts && parts.map((x, k) => (
           <div key={k} className="part rise" style={{ animationDelay: k * 40 + "ms" }}>
             <div className="row between"><b>{x.title || t("part") + " " + (k + 1)}</b>{x.score != null && <span className="chip acc">{x.score}/10</span>}</div>
@@ -76,7 +66,7 @@ export default function AiPanel() {
             <div className="row">
               <button className="btn xs" onClick={() => { PB.seekTo(x.s); PB.play(); }}><I n="play" s={12} />{t("listen")}</button>
               <button className="btn xs" onClick={() => S.ed.set({ mark: [x.s, x.e] })}><I n="range" s={12} />{t("markIt")}</button>
-              <button className="btn xs pri" onClick={() => asProject(x, k)}><I n="plus" s={12} />{t("asProject")}</button>
+              <button className="btn xs pri" onClick={() => { S.edit("clip", pr => { Mo.addClip(pr, x.s, x.e, x.title || t("part") + " " + (k + 1)); }); toast(t("clipAdded")); }}><I n="plus" s={12} />{t("toClips")}</button>
             </div>
           </div>
         ))}

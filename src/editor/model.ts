@@ -1,6 +1,6 @@
 // Timeline rules of the new editor, without any drawing or browser parts (tested in tests/v31/model.test.ts).
 // Every function returns a new project or changes a copy, so undo can keep the old one.
-import type { Box, CaptionStyle, Format, Item, Media, Project, TextStyle, Track, TrackKind } from "./types";
+import type { Box, CaptionStyle, Clip, Format, Item, Media, Project, TextStyle, Track, TrackKind } from "./types";
 
 export const FPS = 30;
 export const MIN_ITEM = 0.1;
@@ -112,6 +112,7 @@ export function addMedia(p: Project, m: Media, at?: number, opts: { overlay?: bo
   if (t && t.kind !== kind) t = undefined;
   const overlay = !!opts.overlay || (!!t && kind === "video" && t !== mainTrack(p));
   if (!t) t = kind === "audio" ? trackOf(p, "audio") : overlay ? (p.tracks.find(x => x.kind === "video" && x !== mainTrack(p)) || addTrack(p, "video")) : mainTrack(p);
+  if (kind === "video" && !overlay && t === mainTrack(p)) return insertMain(p, m, at == null ? 1e9 : at);
   const it = itemForMedia(p, m, 0, overlay && kind === "video");
   const want = at == null ? (kind === "video" && !overlay ? Math.max(0, ...t.items.map(end)) : 0) : at;
   let s = freeSpot(t, want, it.dur);
@@ -195,7 +196,7 @@ export function moveItem(p: Project, id: string, to: number, trackId?: string) {
       else if (f.track === mainTrack(p)) { const m = mediaOf(p, f.item.media); if (m) { const k = itemForMedia(p, m, 0, true); f.item.box = k.box; f.item.fit = "fill"; } }
     }
   }
-  f.item.start = r3(s); sorted(dest);
+  shiftItem(f.item, r3(s) - f.item.start); sorted(dest);
   return true;
 }
 export function deleteItems(p: Project, ids: string[], ripple = false) {
@@ -219,11 +220,12 @@ export function removeRange(p: Project, a: number, b: number) {
   const len = b - a;
   for (const t of p.tracks) {
     if (t.locked) continue;
+    if (t.kind === "captions") { cutCaptions(t, a, b); continue; }
     const out: Item[] = [];
     for (const i of t.items) {
       const e = end(i);
       if (e <= a + 1e-6) { out.push(i); continue; }
-      if (i.start >= b - 1e-6) { i.start = r3(i.start - len); out.push(i); continue; }
+      if (i.start >= b - 1e-6) { shiftItem(i, -len); out.push(i); continue; }
       if (i.start >= a && e <= b) continue;                    // fully inside
       if (i.start < a && e > b) {                               // crosses both edges: keep both ends, joined
         const rest = structuredClone(i); rest.id = uid(); rest.start = r3(a); rest.dur = r3(e - b);
@@ -241,8 +243,152 @@ export function removeRange(p: Project, a: number, b: number) {
     }
     t.items = out.filter(i => i.dur >= MIN_ITEM / 2); sorted(t);
   }
+  // the named clips keep pointing at the same moments
+  if (p.clips) p.clips = p.clips.map(c => ({ ...c, a: r3(mapOut(c.a, a, b)), b: r3(mapOut(c.b, a, b)) })).filter(c => c.b - c.a > 0.2);
+  if (p.range) { const ra = mapOut(p.range[0], a, b), rb = mapOut(p.range[1], a, b); p.range = rb - ra > 0.2 ? [r3(ra), r3(rb)] : null; }
   dropEmptyTracks(p);
 }
+const mapOut = (t: number, a: number, b: number) => (t <= a ? t : t >= b ? t - (b - a) : a);
+// Captions lose exactly the words spoken in the removed time (when the times of their words are known); the rest joins up.
+function cutCaptions(t: Track, a: number, b: number) {
+  const len = b - a, out: Item[] = [];
+  for (const i of t.items) {
+    const e = end(i);
+    if (e <= a + 1e-6) { out.push(i); continue; }
+    if (i.start >= b - 1e-6) { shiftItem(i, -len); out.push(i); continue; }
+    const ws = String(i.src || "").split(/\s+/).filter(Boolean);
+    const s2 = mapOut(i.start, a, b), e2 = mapOut(e, a, b);
+    if (i.w && i.w.length === ws.length && ws.length) {
+      const keep = ws.map((w, k) => ({ w, s: i.w![k][0], e: i.w![k][1] })).filter(x => x.e <= a + 0.02 || x.s >= b - 0.02);
+      if (!keep.length || e2 - s2 < MIN_ITEM) continue;
+      i.src = keep.map(x => x.w).join(" ");
+      i.w = keep.map(x => [r3(mapOut(x.s, a, b)), r3(mapOut(x.e, a, b))] as [number, number]);
+    } else if (e2 - s2 < MIN_ITEM) continue;
+    i.start = r3(s2); i.dur = r3(e2 - s2); out.push(i);
+  }
+  t.items = out; sorted(t);
+}
+export function shiftItem(i: Item, d: number) {
+  i.start = r3(Math.max(0, i.start + d));
+  if (i.w) i.w = i.w.map(([x, y]) => [r3(x + d), r3(y + d)] as [number, number]);
+}
+// Opens a gap of length d at time `at` on every unlocked track: what starts at or after it moves right.
+export function insertGap(p: Project, at: number, d: number) {
+  if (d <= 0) return;
+  for (const t of p.tracks) { if (t.locked) continue; for (const i of t.items) if (i.start >= at - 1e-6) shiftItem(i, d); }
+  if (p.clips) p.clips = p.clips.map(c => ({ ...c, a: c.a >= at ? r3(c.a + d) : c.a, b: c.b > at ? r3(c.b + d) : c.b }));
+}
+
+/* ---------- the main track works like CapCut: its clips always sit one after another ---------- */
+export const isMain = (p: Project, id: string) => mainTrack(p).items.some(i => i.id === id);
+// Deleting a clip of the main track removes its time from the whole timeline (captions and pictures over it go too).
+export function deleteMain(p: Project, id: string) {
+  const it = mainTrack(p).items.find(i => i.id === id); if (!it) return;
+  removeRange(p, it.start, end(it));
+}
+// Trimming a clip of the main track: shorter removes that time everywhere, longer opens room for it everywhere.
+export function trimMain(p: Project, id: string, edge: "start" | "end", to: number) {
+  const it = mainTrack(p).items.find(i => i.id === id); if (!it) return;
+  const s0 = it.start, e0 = end(it);
+  if (edge === "end") {
+    const want = clamp(to, s0 + MIN_ITEM, s0 + maxDur(p, it));
+    if (want < e0) removeRange(p, want, e0);
+    else if (want > e0) { const d = want - e0; insertGap(p, e0, d); const x = findItem(p, id)!.item; x.dur = r3(x.dur + d); }
+  } else {
+    // the start can move left only as far as the file has more picture before
+    const room = (it.in || 0) / (it.speed || 1), want = clamp(to, s0 - room, e0 - MIN_ITEM);
+    if (want > s0) removeRange(p, s0, want);
+    else if (want < s0) {
+      const d = s0 - want; insertGap(p, s0, d);
+      const x = findItem(p, id)!.item; x.start = r3(s0); x.in = r3(Math.max(0, (x.in || 0) - d * (x.speed || 1))); x.dur = r3(x.dur + d);
+    }
+  }
+}
+// Moves a clip of the main track to another place in the order; what lies over it (titles, pictures, captions, its sound) goes with it.
+export function reorderMain(p: Project, id: string, toIndex: number) {
+  const main = mainTrack(p), list = [...main.items].sort((a, b) => a.start - b.start), from = list.findIndex(i => i.id === id);
+  if (from < 0) return;
+  toIndex = clamp(toIndex, 0, list.length - 1); if (toIndex === from) return;
+  const attached = new Map<string, Item[]>();
+  for (const c of list) attached.set(c.id, []);
+  for (const t of p.tracks) { if (t === main || t.locked) continue; for (const i of t.items) { const c = list.find(c => i.start >= c.start - 1e-6 && i.start < end(c) - 1e-6); if (c) attached.get(c.id)!.push(i); } }
+  const [m] = list.splice(from, 1); list.splice(toIndex, 0, m);
+  let at = list.length ? Math.min(...main.items.map(i => i.start)) : 0;
+  for (const c of list) { const d = at - c.start; if (Math.abs(d) > 1e-6) { for (const i of attached.get(c.id)!) shiftItem(i, d); c.start = r3(at); } at += c.dur; }
+  sorted(main);
+  for (const t of p.tracks) sorted(t);
+}
+// The place where a clip dropped (or added) at time t goes on the main track: before or after the clip under t.
+export function mainSlot(p: Project, t: number, skip?: string) {
+  const list = mainTrack(p).items.filter(i => i.id !== skip).sort((a, b) => a.start - b.start);
+  for (let k = 0; k < list.length; k++) if (t < list[k].start + list[k].dur / 2) return { index: k, at: list[k].start };
+  return { index: list.length, at: list.length ? end(list[list.length - 1]) : 0 };
+}
+// Puts a media file on the main track at time t: the clips after it (and everything over them) move right.
+export function insertMain(p: Project, m: Media, t: number): Item {
+  if (!p.media.some(x => x.id === m.id)) p.media.push(m);
+  if (m.kind === "video" && !p.media.some(x => x.id !== m.id && x.kind === "video") && m.w && m.h) { p.srcW = m.w; p.srcH = m.h; }
+  const main = mainTrack(p), it = itemForMedia(p, m, 0, false), slot = mainSlot(p, t);
+  insertGap(p, slot.at, it.dur);
+  it.start = r3(slot.at); main.items.push(it); sorted(main);
+  return it;
+}
+// Takes the sound of a video out to its own item on a sound track, so it can be moved, cut or faded on its own.
+export function detachAudio(p: Project, id: string): Item | null {
+  const f = findItem(p, id); if (!f || f.item.detached) return null;
+  const m = mediaOf(p, f.item.media); if (!m || m.kind !== "video" || !m.hasAudio) return null;
+  const a: Item = { id: uid(), start: f.item.start, dur: f.item.dur, media: m.id, in: f.item.in, speed: f.item.speed, name: m.name, volume: f.item.volume ?? 1, fadeIn: f.item.fadeIn || 0, fadeOut: f.item.fadeOut || 0, link: f.item.id };
+  let t = p.tracks.find(x => x.kind === "audio" && freeSpot(x, a.start, a.dur) === a.start);
+  if (!t) t = addTrack(p, "audio");
+  t.items.push(a); sorted(t);
+  f.item.detached = true; f.item.volume = 0;
+  return a;
+}
+// Covers a part of the video with a picture or another video (full frame) while the sound underneath goes on.
+export function coverWith(p: Project, m: Media, from: number, to: number): Item {
+  if (!p.media.some(x => x.id === m.id)) p.media.push(m);
+  const dur = r3(Math.max(MIN_ITEM, m.kind === "video" ? Math.min(to - from, m.dur) : to - from));
+  const main = mainTrack(p);
+  let t = p.tracks.find(x => x.kind === "video" && x !== main && freeSpot(x, from, dur) === from);
+  if (!t) t = addTrack(p, "video");
+  const it: Item = { id: uid(), start: r3(from), dur, media: m.id, in: 0, name: m.name, box: fullBox(), fit: "cover", opacity: 1, vin: "fade" };
+  if (m.kind === "video") { it.volume = 0; it.fadeIn = 0; it.fadeOut = 0; }
+  t.items.push(it); sorted(t);
+  return it;
+}
+
+// Deletes items: clips of the main track take their time with them (CapCut), the others leave a gap unless ripple is asked for.
+export function deleteAny(p: Project, ids: string[], ripple = false) {
+  const main = mainTrack(p), mainIds = ids.filter(id => main.items.some(i => i.id === id));
+  const rest = ids.filter(id => !mainIds.includes(id));
+  if (rest.length) deleteItems(p, rest, ripple);
+  for (const id of [...mainIds].sort((a, b) => (findItem(p, b)?.item.start || 0) - (findItem(p, a)?.item.start || 0))) deleteMain(p, id);
+}
+
+/* ---------- named clips (parts exported as separate videos) ---------- */
+export function addClip(p: Project, a: number, b: number, name?: string): Clip {
+  p.clips = p.clips || [];
+  const c: Clip = { id: uid("cl"), name: (name || "Klip " + (p.clips.length + 1)).slice(0, 80), a: r3(Math.min(a, b)), b: r3(Math.max(a, b)) };
+  p.clips.push(c); p.clips.sort((x, y) => x.a - y.a);
+  return c;
+}
+
+/* ---------- the words of the speech, for editing by text ---------- */
+export type Word = { cid: string; k: number; text: string; s: number; e: number };
+// Every word of the captions with its time: the recognized time when there is one, otherwise shared out by length.
+export function wordsOf(p: Project): Word[] {
+  const t = captionTrack(p); if (!t) return [];
+  const out: Word[] = [];
+  for (const i of t.items) {
+    const ws = String(i.src || "").split(/\s+/).filter(Boolean); if (!ws.length) continue;
+    if (i.w && i.w.length === ws.length) { ws.forEach((w, k) => out.push({ cid: i.id, k, text: w, s: i.w![k][0], e: i.w![k][1] })); continue; }
+    const total = ws.reduce((n, w) => n + w.length + 1, 0); let at = i.start;
+    ws.forEach((w, k) => { const d = i.dur * (w.length + 1) / total; out.push({ cid: i.id, k, text: w, s: r3(at), e: r3(at + d) }); at += d; });
+  }
+  return out.sort((a, b) => a.s - b.s);
+}
+export const FILLERS = ["ovaj", "ovaaa", "ovaa", "ovajj", "hm", "hmm", "mhm", "mm", "eee", "ee", "eh", "ah", "aaa", "aa", "uh", "um", "uhm", "er", "erm", "znači", "kao", "like"];
+export const isFiller = (w: string) => FILLERS.includes(w.toLowerCase().replace(/[^\p{L}]/gu, ""));
 // the edges a moved or trimmed item snaps to: the playhead, the start, and the edges of every other item
 export function snapPoints(p: Project, skip: string[], playhead: number) {
   const s = new Set<number>([0, r3(playhead)]);
@@ -300,6 +446,7 @@ export function cleanProject(raw: any): Project | null {
   p.tracks = sortTracks(p.tracks.filter(t => t && Array.isArray(t.items) && ["video", "audio", "text", "captions", "fx"].includes(t.kind)));
   if (!p.tracks.some(t => t.kind === "video")) p.tracks.push(newTrack("video", "V1"));
   for (const t of p.tracks) t.items = t.items.filter(i => i && typeof i.id === "string" && Number.isFinite(i.start) && i.dur > 0);
+  p.clips = (Array.isArray(p.clips) ? p.clips : []).filter(c => c && typeof c.id === "string" && Number.isFinite(c.a) && c.b > c.a).map(c => ({ id: c.id, name: String(c.name || "Klip").slice(0, 80), a: c.a, b: c.b }));
   p.captions = { ...newProject().captions, ...(p.captions || {}), style: { ...defaultCaptionStyle(), ...((p.captions && p.captions.style) || {}) } };
   return p;
 }

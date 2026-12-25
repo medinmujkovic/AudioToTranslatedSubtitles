@@ -139,7 +139,7 @@ kbd{font:600 11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid
 .ctl-v{grid-column:2;height:28px;width:64px;text-align:right;padding:0 8px;border:1px solid var(--line);border-radius:var(--rp);background:var(--pan2);font:600 12px var(--mono)}
 .ctl-v:focus{outline:0;border-color:var(--acc)}
 .ctl.tog{flex-direction:row;align-items:center;justify-content:space-between;gap:10px}.ctl.tog .ctl-l{color:var(--tx);font-size:13px;font-weight:500}
-.ctl select,.ctl.time input{height:34px;padding:0 10px;border:1px solid var(--line);border-radius:var(--rp);background:var(--pan2);width:100%}
+.ctl select,.ctl.time input,.ed .row>select.input{height:34px;padding:0 10px;border:1px solid var(--line);border-radius:var(--rp);background:var(--pan2);width:100%}
 .ctl select:focus,.ctl.time input:focus{outline:0;border-color:var(--acc)}
 .ctl.time input{font-family:var(--mono)}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -255,3 +255,64 @@ kbd{font:600 11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid
 .credit{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mu)}.credit:hover{color:var(--acc)}
 .ell{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mrow .grow{display:flex;flex-direction:column}
+
+/* ---- 3.1.1: calmer scrolling, no overflow, clearer pieces ---- */
+.ed ::-webkit-scrollbar,.ed-dlg ::-webkit-scrollbar,.ed-dlg::-webkit-scrollbar{width:8px;height:8px}
+.ed ::-webkit-scrollbar-thumb,.ed-dlg ::-webkit-scrollbar-thumb,.ed-dlg::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--mu) 35%,transparent);border-radius:8px}
+.ed ::-webkit-scrollbar-track,.ed-dlg::-webkit-scrollbar-track{background:transparent}
+.ed *{scrollbar-width:thin}
+.lib-p,.insp-b{overflow-x:hidden;overscroll-behavior:contain}
+.lib-p{animation:none}.insp-b{animation:none}
+.ed .row.between{margin-top:0}
+.ed .btn{white-space:nowrap;max-width:100%}
+.ed .btn>span,.ed .btn{overflow:hidden;text-overflow:ellipsis}
+.tprev{width:100%!important;height:auto!important;aspect-ratio:16/9}
+.tile-p{min-width:0}.tile-p>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ed-dlg{max-height:88vh;overflow-y:auto;overflow-x:hidden}
+.ed-dlg .exp{align-items:start}
+.adv{border:1px solid var(--line);border-radius:var(--r);padding:8px 12px}
+.adv summary{cursor:pointer;font-weight:600;font-size:13px;color:var(--mu);padding:4px 0}
+.adv[open]{display:flex;flex-direction:column;gap:10px}
+.fmt.mode button{gap:6px}
+.media-acts{grid-column:1/3;display:flex;gap:6px;flex-wrap:wrap}
+.media-card .btn{grid-column:auto}
+.macts .btn{flex:1}
+/* captions as steps */
+.cap-step{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
+.cap-step .num{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--acc);color:var(--on);font-size:12px;font-weight:700}
+.cap-step .mu{flex-basis:100%;margin-left:30px}
+.caplist{max-height:none;overflow:visible;margin:0}
+.cap-row{grid-template-columns:52px 1fr 22px;gap:6px;align-items:start}
+.caplist.two .cap-row,.caplist.two .cap-head{grid-template-columns:52px 1fr 1fr 22px}
+.cap-head{display:grid;gap:6px;padding:0 4px}
+.cap-t{border:0;background:none;color:var(--mu);font:500 11.5px var(--mono);text-align:left;padding:6px 0 0;cursor:pointer}
+.cap-t:hover{color:var(--acc)}
+.cap-row textarea{resize:none;field-sizing:content;min-height:32px;overflow:hidden}
+.cap-row .ib{opacity:0;margin-top:4px;transition:opacity .15s}.cap-row:hover .ib,.cap-row.sel .ib{opacity:1}
+/* clips */
+.clip-row{display:grid;grid-template-columns:24px 1fr auto auto auto;align-items:center;gap:4px;padding:8px;border:1px solid var(--line);border-radius:var(--r);background:var(--pan2)}
+.clip-n{display:grid;place-items:center;width:22px;height:22px;border-radius:6px;background:color-mix(in srgb,var(--acc) 20%,transparent);color:var(--acc);font-weight:700;font-size:12px}
+.clip-b{display:flex;flex-direction:column;min-width:0}.clip-b b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;cursor:text}
+.input.sm{height:28px;font-size:13px}
+.ctx .bad{color:var(--bad)}
+/* edit by text */
+.ed-main.text-mode{grid-template-columns:minmax(380px,1.1fr) minmax(0,1fr)}
+.te{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);background:var(--pan)}
+.te-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line)}
+.te-sel{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 16px;background:color-mix(in srgb,var(--acc) 10%,var(--pan2));border-bottom:1px solid var(--line)}
+.te-doc{flex:1;overflow-y:auto;padding:16px 22px 40px;font-size:16px;line-height:1.85;user-select:text}
+.te-p{margin:0 0 14px}
+.te-tc{display:inline-block;min-width:44px;margin-right:8px;font:500 11px var(--mono);color:var(--mu);cursor:pointer;user-select:none}
+.te-tc:hover{color:var(--acc)}
+.tw{border-radius:4px;padding:1px 1px;cursor:text;transition:background .12s}
+.tw:hover{background:color-mix(in srgb,var(--acc) 14%,transparent)}
+.tw.now{background:color-mix(in srgb,var(--acc2) 30%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,var(--acc2) 60%,transparent)}
+.tw.sel{background:color-mix(in srgb,var(--acc) 35%,transparent)}
+.tw.fill{text-decoration:underline wavy color-mix(in srgb,var(--warn) 80%,transparent);text-underline-offset:4px}
+.te-pause{display:inline-block;margin:0 4px;padding:0 6px;border:1px dashed var(--line2);border-radius:6px;background:var(--pan2);color:var(--mu);font:500 11px var(--mono);cursor:pointer;user-select:none;vertical-align:1px}
+.te-pause:hover{border-color:var(--bad);color:var(--bad);text-decoration:line-through}
+.te-in{font:inherit;padding:0 2px;border:1px solid var(--acc);border-radius:4px;background:var(--pan2)}
+.te-empty{margin:24px;max-width:520px}
+.te-empty h3{display:flex;align-items:center;gap:8px;margin:0}
+.clip-b{display:flex;flex-direction:column;gap:2px;min-width:0}.clip-b b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nw{white-space:nowrap;font-variant-numeric:tabular-nums;font-size:11px}

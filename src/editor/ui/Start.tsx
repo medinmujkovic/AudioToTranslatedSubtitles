@@ -26,7 +26,7 @@ export default function Start() {
     } finally { setBusy(false); }
   }
   const empty = async () => { const p = Mo.newProject(t("newProject"), fmt); const tp = tpls.find(x => x.id === tpl); if (tp) applyTpl(p, tp); await DB.saveProject(p); nav("/editor/" + p.id); };
-  const FMTS: [Format, string][] = [["9:16", "TikTok · Reels · Shorts"], ["1:1", "Instagram"], ["4:5", "Instagram · Facebook"], ["16:9", "YouTube"], ["original", t("fmtOriginal")]];
+  const FMTS: [Format, string][] = [["9:16", "TikTok · Reels · Shorts"], ["1:1", "Instagram"], ["4:5", "Instagram · Facebook"], ["16:9", "YouTube"], ["original", t("fmtOriginalD")]];
   return (
     <div className="ed-start">
       <input ref={input} type="file" multiple hidden accept="video/*,image/*,audio/*" onChange={e => { const fs = Array.from(e.target.files || []); e.target.value = ""; if (fs.length) go(fs); }} />
@@ -40,13 +40,13 @@ export default function Start() {
             <b>{v === "original" ? t("fmtOriginal") : v}</b><span className="mu small">{d}</span>
           </button>
         ))}</div>
-        {tpls.length > 0 && <label className="ctl choice"><span className="ctl-l">{t("useTpl")}</span><select value={tpl} onChange={e => setTpl(e.target.value)}><option value="">{t("none")}</option>{tpls.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
+        {tpls.length > 0 && <label className="ctl pickc"><span className="ctl-l">{t("useTpl")}</span><select value={tpl} onChange={e => setTpl(e.target.value)}><option value="">{t("none")}</option>{tpls.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
         <button className={"drop" + (hot ? " hot" : "")} disabled={busy} onClick={() => input.current && input.current.click()}
           onDragOver={e => { e.preventDefault(); setHot(true); }} onDragLeave={() => setHot(false)} onDrop={e => { e.preventDefault(); setHot(false); const fs = Array.from(e.dataTransfer.files); if (fs.length) go(fs); }}>
           <span className="drop-ic">{busy ? <span className="spinner" /> : <I n="upload" s={26} />}</span>
           <span><b>{hot ? t("dropHotFiles") : t("chooseFiles")}</b><span className="mu">{t("chooseFilesD")}</span></span>
         </button>
-        <div className="row"><button className="btn ghost" onClick={empty} disabled={busy}><I n="plus" s={15} />{t("startEmpty")}</button><span className="grow" /><Link to="/editor/classic" className="small mu">{t("classicEditor")} →</Link></div>
+        <div className="row"><button className="btn ghost" onClick={empty} disabled={busy}><I n="plus" s={15} />{t("startEmpty")}</button></div>
       </section>
       {recent.length > 0 && (
         <section className="card rise" style={{ animationDelay: "60ms" }}>

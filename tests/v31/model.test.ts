@@ -74,3 +74,45 @@ describe("timeline model", () => {
     expect(p.format).toBe("9:16"); expect(p.bg.color).toBe("#000000"); expect(p.tracks.some(t => t.kind === "video")).toBe(true);
   });
 });
+
+describe("main track like CapCut", () => {
+  it("deleting a main clip closes the gap on every track", () => {
+    const p = Mo.newProject(); const a = Mo.addMedia(p, vid("a", 4)); const b = Mo.addMedia(p, vid("b", 6));
+    Mo.setCaptions(p, [{ s: 1, e: 2, src: "prvi" }, { s: 5, e: 6, src: "drugi" }], "bs");
+    Mo.deleteMain(p, a.id);
+    expect(Mo.findItem(p, b.id)!.item.start).toBe(0);
+    const caps = Mo.captionTrack(p)!.items; expect(caps.length).toBe(1); expect(caps[0].start).toBe(1); expect(caps[0].src).toBe("drugi");
+  });
+  it("trim shorter and longer moves what comes after", () => {
+    const p = Mo.newProject(); const a = Mo.addMedia(p, vid("a", 10)); const b = Mo.addMedia(p, vid("b", 5));
+    Mo.trimMain(p, a.id, "end", 6); expect(Mo.findItem(p, b.id)!.item.start).toBe(6);
+    Mo.trimMain(p, a.id, "end", 8); expect(Mo.findItem(p, b.id)!.item.start).toBe(8); expect(Mo.findItem(p, a.id)!.item.dur).toBe(8);
+  });
+  it("reorder keeps the clips together and moves what lies over them", () => {
+    const p = Mo.newProject(); const a = Mo.addMedia(p, vid("a", 4)); const b = Mo.addMedia(p, vid("b", 6));
+    const t = Mo.addText(p, 5, "naslov");
+    Mo.reorderMain(p, b.id, 0);
+    expect(Mo.findItem(p, b.id)!.item.start).toBe(0); expect(Mo.findItem(p, a.id)!.item.start).toBe(6);
+    expect(Mo.findItem(p, t.id)!.item.start).toBe(1);
+  });
+  it("insert at the playhead pushes the rest", () => {
+    const p = Mo.newProject(); const a = Mo.addMedia(p, vid("a", 4)); const b = Mo.addMedia(p, vid("b", 4));
+    const c = Mo.addMedia(p, vid("c", 2), 3);
+    expect(c.start).toBe(4); expect(Mo.findItem(p, b.id)!.item.start).toBe(6); void a;
+  });
+  it("detach audio and cover with a picture", () => {
+    const p = Mo.newProject(); const a = Mo.addMedia(p, vid("a", 4));
+    const s = Mo.detachAudio(p, a.id)!;
+    expect(Mo.findItem(p, s.id)!.track.kind).toBe("audio"); expect(a.volume).toBe(0); expect(Mo.detachAudio(p, a.id)).toBeNull();
+    const c = Mo.coverWith(p, img("i"), 1, 3);
+    expect(c.fit).toBe("cover"); expect(c.box!.w).toBe(1); expect(Mo.findItem(p, c.id)!.track).not.toBe(Mo.mainTrack(p));
+  });
+  it("clips follow removed time; words have times", () => {
+    const p = Mo.newProject(); Mo.addMedia(p, vid("a", 10));
+    Mo.addClip(p, 6, 9, "x"); Mo.removeRange(p, 1, 3);
+    expect(p.clips![0].a).toBe(4); expect(p.clips![0].b).toBe(7);
+    Mo.setCaptions(p, [{ s: 0, e: 2, src: "jedan dva" }], "bs");
+    const w = Mo.wordsOf(p); expect(w.length).toBe(2); expect(w[1].e).toBe(2);
+    expect(Mo.isFiller("Ovaj,")).toBe(true);
+  });
+});

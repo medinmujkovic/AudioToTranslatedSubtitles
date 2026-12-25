@@ -19,10 +19,12 @@ export default function SettingsDialog({ open, onClose }: { open: boolean; onClo
           <p className="mu small">{t("engAutoD")}</p>
           <label className="ctl"><span className="ctl-l">{t("groqKey")}</span><input className="input" type="password" autoComplete="off" value={s.groqKey} onChange={e => u({ groqKey: e.target.value.trim() })} placeholder="gsk_…" onKeyDown={e => e.stopPropagation()} /></label>
           <p className="mu small">{t("groqKeyD")} <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer">console.groq.com</a></p>
+          <details className="adv"><summary>{t("advanced")}</summary>
           <Choice label={t("localModel")} value={s.model} onChange={v => u({ model: v })} options={[{ v: "tiny", label: t("m_tiny") }, { v: "base", label: t("m_base") }, { v: "small", label: t("m_small") }]} />
           <Choice label={t("device")} value={s.device} onChange={v => u({ device: v })} options={[{ v: "wasm", label: t("dev_wasm") }, { v: "webgpu", label: t("dev_gpu") }]} />
           <label className="ctl"><span className="ctl-l">{t("glossary")}</span><textarea className="ta" rows={2} value={s.glossary} onChange={e => u({ glossary: e.target.value.slice(0, 600) })} placeholder={t("glossaryP")} onKeyDown={e => e.stopPropagation()} /></label>
           <Toggle label={t("askEngine")} checked={s.askEngine} onChange={v => u({ askEngine: v })} hint={t("askEngineD")} />
+          </details>
         </div>
         <div className="exp-col">
           <h4><I n="globe" s={15} /> {t("setTr")}</h4>
@@ -36,9 +38,6 @@ export default function SettingsDialog({ open, onClose }: { open: boolean; onClo
           <p className="mu small">{t("pexelsKeyD")} <a href="https://www.pexels.com/api/" target="_blank" rel="noreferrer">pexels.com/api</a></p>
           <label className="ctl"><span className="ctl-l">{t("freesoundKey")}</span><input className="input" type="password" autoComplete="off" value={s.freesoundKey} onChange={e => u({ freesoundKey: e.target.value.trim() })} placeholder="" onKeyDown={e => e.stopPropagation()} /></label>
           <p className="mu small">{t("freesoundKeyD")} <a href="https://freesound.org/apiv2/apply/" target="_blank" rel="noreferrer">freesound.org</a></p>
-          <h4><I n="wand" s={15} /> {t("setAi")}</h4>
-          <Toggle label={t("aiServer")} checked={s.aiServer} onChange={v => u({ aiServer: v })} hint={t("aiServerD")} />
-          <p className="mu small">{t("aiServerD")}</p>
           <p className="note"><I n="lock" s={14} />{t("keysLocal")}</p>
         </div>
       </div>

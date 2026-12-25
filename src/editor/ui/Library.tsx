@@ -16,6 +16,7 @@ import CaptionsPanel from "./CaptionsPanel";
 import AiPanel from "./AiPanel";
 import BrandPanel from "./BrandPanel";
 import StockPanel from "./StockPanel";
+import ClipsPanel from "./ClipsPanel";
 // @ts-ignore engine module
 import * as R from "@engine/render.js";
 // @ts-ignore engine module
@@ -23,7 +24,7 @@ import { STICKERS, STICKER_TEXT } from "@engine/stickers.js";
 // @ts-ignore engine module
 import * as Sc from "@engine/scene.js";
 
-const PANELS = [["media", "folder"], ["text", "text"], ["captions", "cc"], ["audio", "music"], ["effects", "fx"], ["ai", "wand"], ["brand", "brand"]] as const;
+const PANELS = [["media", "folder"], ["captions", "cc"], ["text", "text"], ["audio", "music"], ["effects", "fx"], ["clips", "range"], ["ai", "wand"], ["brand", "brand"]] as const;
 
 export default function Library() {
   const t = useE(), panel = S.useEd(v => v.panel);
@@ -34,7 +35,7 @@ export default function Library() {
       </nav>
       <div className="lib-p" key={panel}>
         <h3 className="lib-h">{t("pn_" + panel)}</h3>
-        {panel === "media" ? <MediaPanel /> : panel === "text" ? <TextPanel /> : panel === "captions" ? <CaptionsPanel /> : panel === "audio" ? <AudioPanel /> : panel === "effects" ? <EffectsPanel /> : panel === "ai" ? <AiPanel /> : <BrandPanel />}
+        {panel === "media" ? <MediaPanel /> : panel === "text" ? <TextPanel /> : panel === "captions" ? <CaptionsPanel /> : panel === "audio" ? <AudioPanel /> : panel === "effects" ? <EffectsPanel /> : panel === "ai" ? <AiPanel /> : panel === "clips" ? <ClipsPanel onExport={() => dispatchEvent(new Event("ss-export"))} /> : <BrandPanel />}
       </div>
     </div>
   );
@@ -56,31 +57,34 @@ function Picker({ accept, label, icon = "upload" }: { accept: string; label: str
 
 function MediaPanel() {
   const t = useE(), p = S.useEd(v => v.p);
-  const add = (id: string, overlay: boolean) => S.edit("addMedia", pr => { const m = pr.media.find(x => x.id === id); if (!m) return; const it = Mo.addMedia(pr, m, overlay || m.kind === "audio" ? S.clock.get().t : undefined, { overlay }); S.select([it.id]); });
+  // "Add" puts the file where the playhead is: video and pictures into the main track, sound on a sound track
+  const add = (id: string) => S.edit("addMedia", pr => { const m = pr.media.find(x => x.id === id); if (!m) return; const it = Mo.addMedia(pr, m, S.clock.get().t); S.select([it.id]); });
+  const cover = (id: string) => S.edit("cover", pr => { const m = pr.media.find(x => x.id === id); if (!m) return; const now = S.clock.get().t; const it = Mo.coverWith(pr, m, now, now + (m.kind === "image" ? Mo.IMAGE_DUR : m.dur)); S.select([it.id]); });
   const used = (id: string) => p.tracks.some(tr => tr.items.some(i => i.media === id));
   return (
     <div className="stack">
       <Picker accept="video/*,image/*,audio/*" label={t("addFiles")} />
-      <StockPanel source="pexels" />
       {!p.media.length && <p className="mu small">{t("mediaEmpty")}</p>}
+      {p.media.length > 0 && <p className="mu small">{t("mediaHow")}</p>}
       <div className="mgrid">
         {p.media.map(m => (
           <div key={m.id} className={"mcard" + (M.has(m.id) ? "" : " missing")} draggable onDragStart={e => { e.dataTransfer.setData("text/x-ss-media", m.id); e.dataTransfer.effectAllowed = "copy"; }} title={m.name}>
             <span className="thumb" style={m.thumb ? { backgroundImage: `url(${m.thumb})` } : undefined}>{!m.thumb && <I n={m.kind === "audio" ? "audio" : m.kind} s={22} />}{m.dur > 0 && <i>{tc(m.dur, 0)}</i>}{used(m.id) && <em title={t("inUse")}><I n="check" s={11} /></em>}</span>
-            <b>{m.name}</b>
+            <b className="ell">{m.name}</b>
             <span className="macts">
-              <button className="btn xs" onClick={() => add(m.id, false)} title={m.kind === "audio" ? t("addAtHead") : t("addToEnd")}><I n="plus" s={13} />{m.kind === "audio" ? t("add") : t("toEnd")}</button>
-              {m.kind !== "audio" && <button className="btn xs ghost" onClick={() => add(m.id, true)} title={t("overlayD")}><I n="layers" s={13} />{t("overlay")}</button>}
+              <button className="btn xs" onClick={() => add(m.id)} title={t("addD")}><I n="plus" s={13} />{t("add")}</button>
+              {m.kind !== "audio" && <button className="btn xs ghost" onClick={() => cover(m.id)} title={t("coverD")}><I n="layers" s={13} />{t("coverShort")}</button>}
             </span>
           </div>
         ))}
       </div>
+      <StockPanel source="pexels" />
     </div>
   );
 }
 
 // a small canvas that draws a title or an element the way the export draws it
-export function TextPreview({ layer, w = 150, h = 84, bg }: { layer: any; w?: number; h?: number; bg?: string }) {
+export function TextPreview({ layer, w = 280, h = 156, bg }: { layer: any; w?: number; h?: number; bg?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const c = ref.current; if (!c) return;
@@ -89,11 +93,18 @@ export function TextPreview({ layer, w = 150, h = 84, bg }: { layer: any; w?: nu
     const paint = () => {
       const gr = g.createLinearGradient(0, 0, c.width, c.height); gr.addColorStop(0, bg || "#334155"); gr.addColorStop(1, "#0f172a");
       g.fillStyle = gr; g.fillRect(0, 0, c.width, c.height);
-      R.drawTextLayer(g, c.width, c.height, { ...layer, from: -5, to: null, anim: "none", out: "none", y: layer.y ?? 0.5 }, 0.9, {});
+      // the sample text always fits inside the tile: a long text gets a smaller size
+      let size = layer.size ?? 6;
+      if (layer.kind === "text" || !layer.kind) {
+        g.font = `800 ${c.height * size / 100}px "${layer.font || "Montserrat"}", sans-serif`;
+        const wd = g.measureText(String(layer.text || "")).width + (layer.box ? c.height * size / 100 : 0);
+        if (wd > c.width * 0.86) size *= (c.width * 0.86) / wd;
+      }
+      R.drawTextLayer(g, c.width, c.height, { ...layer, size, from: -5, to: null, anim: "none", out: "none", y: layer.y ?? 0.5 }, 0.9, {});
     };
     paint(); document.fonts && document.fonts.ready.then(paint);
   }, [JSON.stringify(layer), w, h, bg]);
-  return <canvas ref={ref} style={{ width: w, height: h }} className="tprev" />;
+  return <canvas ref={ref} className="tprev" />;
 }
 
 export const TITLE_PRESETS: { id: string; item: Partial<Item> }[] = [
@@ -121,14 +132,14 @@ function TextPanel() {
       <h4>{t("titleLooks")}</h4>
       <Tiles cols={2}>{TITLE_PRESETS.map(x => (
         <button key={x.id} className="tile-p" onClick={() => addTitle(x.item, t("tp_" + x.id))} draggable={false}>
-          <TextPreview layer={(l => ({ ...l, size: l.size * 2.1, y: 0.5 }))(textLayer({ id: "x", start: 0, dur: 3, text: t("tp_" + x.id), x: 0.5, y: 0.5, ...x.item } as Item))} w={140} h={78} />
+          <TextPreview layer={(l => ({ ...l, size: l.size * 2.1, y: 0.5 }))(textLayer({ id: "x", start: 0, dur: 3, text: t("tp_" + x.id), x: 0.5, y: 0.5, ...x.item } as Item))} />
           <span>{t("tpn_" + x.id)}</span>
         </button>
       ))}</Tiles>
       <h4>{t("elements")}</h4>
       <Tiles cols={2}>{(STICKERS as string[]).map(st => (
         <button key={st} className="tile-p" onClick={() => addSticker(st)}>
-          <TextPreview layer={{ kind: "sticker", st, text: (STICKER_TEXT as any)[lang][st] || "", x: 0.5, y: 0.5, size: st === "progress" ? 10 : 9, color: "#FFFFFF", font: "Montserrat", lang }} w={140} h={78} bg="#1e293b" />
+          <TextPreview layer={{ kind: "sticker", st, text: (STICKER_TEXT as any)[lang][st] || "", x: 0.5, y: 0.5, size: st === "progress" ? 10 : 9, color: "#FFFFFF", font: "Montserrat", lang }} bg="#1e293b" />
           <span>{t("st_" + st)}</span>
         </button>
       ))}</Tiles>

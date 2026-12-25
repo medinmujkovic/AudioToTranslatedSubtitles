@@ -21,7 +21,7 @@ const set = (id: string, label: string, f: (i: Item, p: Project) => void) => S.e
 
 export function FontSelect({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
   return (
-    <label className="ctl choice"><span className="ctl-l">{label}</span>
+    <label className="ctl pickc"><span className="ctl-l">{label}</span>
       <select value={value} style={{ fontFamily: `"${value}"` }} onChange={e => { ensureFont(e.target.value); onChange(e.target.value); }}>
         {FONTS.map(f => <option key={f} value={f} style={{ fontFamily: `"${f}"` }}>{f}</option>)}
       </select>
@@ -42,7 +42,7 @@ export default function Inspector() {
   } else body = <ProjectPanel p={p} />;
   return (
     <aside className="insp" aria-label={t("inspector")}>
-      <div className="insp-h"><I n={icon} s={16} /><b>{title}</b><span className="grow" />{f && <IconBtn n="trash" s={15} title={t("delete") + " (Del)"} onClick={() => S.edit("delete", pr => Mo.deleteItems(pr, [f.item.id]))} />}{(f || sel.length > 1) && <IconBtn n="x" s={15} title={t("deselect") + " (Esc)"} onClick={() => S.select([])} />}</div>
+      <div className="insp-h"><I n={icon} s={16} /><b>{title}</b><span className="grow" />{f && <IconBtn n="trash" s={15} title={t("delete") + " (Del)"} onClick={() => S.edit("delete", pr => Mo.deleteAny(pr, [f.item.id]))} />}{(f || sel.length > 1) && <IconBtn n="x" s={15} title={t("deselect") + " (Esc)"} onClick={() => S.select([])} />}</div>
       <div className="insp-b" key={sel.join(",")}>{body}</div>
     </aside>
   );
@@ -62,7 +62,7 @@ function Timing({ it }: { it: Item }) {
 }
 
 function MediaItem({ p, it, tr }: { p: Project; it: Item; tr: Track }) {
-  const t = useE(), m = Mo.mediaOf(p, it.media)!, rep = useRef<HTMLInputElement>(null);
+  const t = useE(), m = Mo.mediaOf(p, it.media)!, rep = useRef<HTMLInputElement>(null), cov = useRef<HTMLInputElement>(null);
   const [bg, setBg] = useState(bgState());
   useEffect(() => onBgChange(() => setBg(bgState())), []);
   if (!m) return <p className="mu">{t("noMedia")}</p>;
@@ -75,10 +75,20 @@ function MediaItem({ p, it, tr }: { p: Project; it: Item; tr: Track }) {
         // the new file takes the place of the old one; position, effects, animation and sound settings stay
         S.edit("replace", pr => { if (!pr.media.some(x => x.id === nm.id)) pr.media.push(nm); const x = Mo.findItem(pr, it.id); if (x) { x.item.media = nm.id; x.item.name = nm.name; x.item.in = Math.min(x.item.in || 0, Math.max(0, nm.dur - 0.5)); if (nm.kind !== "image") x.item.dur = Math.min(x.item.dur, Math.max(Mo.MIN_ITEM, nm.dur - (x.item.in || 0))); } });
       }} />
+      <input ref={cov} type="file" hidden accept="image/*,video/*" onChange={async e => {
+        const file = e.target.files && e.target.files[0]; e.target.value = ""; if (!file) return;
+        const nm = await M.importFile(file).catch(() => null); if (!nm) return;
+        const now = S.clock.get().t, a = now > it.start && now < Mo.end(it) - 0.3 ? now : it.start;
+        S.edit("cover", pr => { const c = Mo.coverWith(pr, nm, a, Mo.end(it)); S.select([c.id]); });
+      }} />
       <div className="media-card"><span className="thumb" style={m.thumb ? { backgroundImage: `url(${m.thumb})` } : undefined}>{!m.thumb && <I n={m.kind} s={22} />}</span>
         <span><b title={m.name}>{m.name}</b><span className="mu small">{m.w ? m.w + "×" + m.h + " · " : ""}{m.dur ? m.dur.toFixed(1).replace(".", ",") + " s" : t("picture")}</span>
           {m.credit && <a className="mu small credit" href={m.page} target="_blank" rel="noreferrer">{t("author")}: {m.credit}</a>}</span>
-        <button className="btn sm" onClick={() => rep.current && rep.current.click()} title={t("replaceD")}><I n="replace" s={14} />{t("replace")}</button>
+        <span className="row media-acts">
+          <button className="btn sm" onClick={() => rep.current && rep.current.click()} title={t("replaceD")}><I n="replace" s={14} />{t("replace")}</button>
+          {m.kind === "video" && m.hasAudio && !it.detached && <button className="btn sm" onClick={() => S.edit("detach", pr => { const a = Mo.detachAudio(pr, it.id); if (a) S.select([a.id]); })} title={t("detachAudioD")}><I n="audio" s={14} />{t("detachAudio")}</button>}
+          {visual && main && <button className="btn sm" onClick={() => cov.current && cov.current.click()} title={t("coverWithD")}><I n="image" s={14} />{t("coverWith")}</button>}
+        </span>
       </div>
       {visual && (
         <Section title={t("picture")} icon="image">
@@ -91,7 +101,7 @@ function MediaItem({ p, it, tr }: { p: Project; it: Item; tr: Track }) {
           <Slider label={t("opacity")} value={it.opacity ?? 1} min={0} max={1} onChange={v => set(it.id, "opacity", i => { i.opacity = v; })} fmt={v => Math.round(v * 100) + " %"} />
           <Slider label={t("rounding")} value={it.radius || 0} min={0} max={1} onChange={v => set(it.id, "radius", i => { i.radius = v; })} fmt={v => Math.round(v * 100) + " %"} />
           <Slider label={t("rotation")} value={(it.box && it.box.rot) || 0} min={-180} max={180} step={1} unit="°" onChange={v => set(it.id, "rot", i => { i.box = { ...(i.box || Mo.fullBox()), rot: v }; })} />
-          {!main && <p className="mu small">{t("overlayHint")}</p>}
+
         </Section>
       )}
       {visual && (
@@ -177,7 +187,7 @@ function TextItem({ it }: { it: Item }) {
 }
 
 function CaptionItem({ p, it }: { p: Project; it: Item }) {
-  const t = useE(), langs = p.captions.langs, own = it.own || {}, hasOwn = Object.keys(own).length > 0;
+  const t = useE(), langs = p.captions.langs;
   const name = (c: string) => (LANGS.find(l => l[0] === c) || [c, c])[1];
   return (
     <>
@@ -194,14 +204,7 @@ function CaptionItem({ p, it }: { p: Project; it: Item }) {
           <button className="btn sm ghost" onClick={() => { PB.seekTo(it.start); PB.play(); }}><I n="play" s={13} />{t("listen")}</button>
         </div>
       </Section>
-      <Section title={t("ownLook")} icon="brand" open={hasOwn}>
-        <Toggle label={t("ownLookOn")} checked={hasOwn} onChange={v => set(it.id, "own", i => { i.own = v ? { textColor: "#FFE600" } : undefined; })} hint={t("ownLookD")} />
-        {hasOwn && <>
-          <ColorField label={t("textColor")} value={own.textColor || p.captions.style.textColor} onChange={v => set(it.id, "own", i => { i.own = { ...(i.own || {}), textColor: v }; })} swatches={SW} />
-          <Slider label={t("size")} value={own.size ?? p.captions.style.size} min={1.2} max={14} step={0.1} onChange={v => set(it.id, "own", i => { i.own = { ...(i.own || {}), size: v }; })} />
-          <Toggle label={t("boxBehind")} checked={!!own.box} onChange={v => set(it.id, "own", i => { i.own = { ...(i.own || {}), box: v }; })} />
-        </>}
-      </Section>
+
       <Timing it={it} />
     </>
   );
@@ -227,8 +230,8 @@ function Multi({ ids }: { ids: string[] }) {
   return (
     <div className="stack">
       <p className="mu small">{t("multiD")}</p>
-      <button className="btn" onClick={() => S.edit("delete", p => Mo.deleteItems(p, ids))}><I n="trash" s={15} />{t("delete")}</button>
-      <button className="btn" onClick={() => S.edit("delete", p => Mo.deleteItems(p, ids, true))}><I n="range" s={15} />{t("deleteClose")}</button>
+      <button className="btn" onClick={() => S.edit("delete", p => Mo.deleteAny(p, ids))}><I n="trash" s={15} />{t("delete")}</button>
+      <button className="btn" onClick={() => S.edit("delete", p => Mo.deleteAny(p, ids, true))}><I n="range" s={15} />{t("deleteClose")}</button>
     </div>
   );
 }
@@ -248,9 +251,7 @@ function ProjectPanel({ p }: { p: Project }) {
           <p className="mu small">{t("zonesD")}</p>
         </Section>
       )}
-      <Section title={t("tips")} icon="help">
-        <ul className="tips"><li>{t("tip1")}</li><li>{t("tip2")}</li><li>{t("tip3")}</li><li>{t("tip4")}</li></ul>
-      </Section>
+
     </>
   );
 }

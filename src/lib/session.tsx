@@ -92,9 +92,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const saveProject = useCallback(async (localKey: string, raw: string, name: string) => {
     if (!me.user || !dataKey) return;
     let thumb = "", at = Date.now();
-    try { const d = JSON.parse(raw); thumb = (d.meta && d.meta.thumb) || ""; at = (d.meta && d.meta.at) || at; } catch { /* keep defaults */ }
+    try { const d = JSON.parse(raw); thumb = (d.meta && d.meta.thumb) || d.thumbS || ""; at = (d.meta && d.meta.at) || d.updated || at; } catch { /* keep defaults */ }
     const id = await V.projectId(dataKey, localKey);
-    const meta = await V.encryptJSON(dataKey, { key: localKey, name, at, thumb: thumb.length < 2400 ? thumb : "" });
+    const meta = await V.encryptJSON(dataKey, { key: localKey, name, at, thumb: thumb.length < 14000 ? thumb : "" });
     await api("/api/projects/" + id, { method: "PUT", body: { meta, body: await V.encryptJSON(dataKey, { key: localKey, raw }) } });
   }, [me.user, dataKey]);
 
